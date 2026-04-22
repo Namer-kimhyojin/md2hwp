@@ -1,6 +1,6 @@
-"""HWPX 변환 엔진 (마스터 버전).
+﻿"""HWPX 蹂???붿쭊 (留덉뒪??踰꾩쟾).
 
-실제 한글 표(Table), 이미지 삽입, 정밀 폰트 및 문단 스타일링을 완벽 지원합니다.
+?ㅼ젣 ?쒓? ??Table), ?대?吏 ?쎌엯, ?뺣? ?고듃 諛?臾몃떒 ?ㅽ??쇰쭅???꾨꼍 吏?먰빀?덈떎.
 """
 
 from __future__ import annotations
@@ -8,6 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 import logging
+import mimetypes
+import re
 import zipfile
 from lxml import etree
 
@@ -24,6 +26,13 @@ from md2hwp.converter.numbering import format_number
 from md2hwp.templates.report_builder import ReportBuilder
 
 logger = logging.getLogger(__name__)
+ASSET_BASE_HWPX = Path(__file__).resolve().parent.parent / "assets" / "base.hwpx"
+OVERRIDDEN_PACKAGE_PARTS = {
+    "mimetype",
+    "Contents/section0.xml",
+    "Contents/header.xml",
+    "Contents/content.hpf",
+}
 
 def convert_md_to_hwpx(md_text: str, config: FullConfig, output_path: Optional[Path] = None) -> Path:
     normalized = normalize_markdown(md_text)
@@ -41,13 +50,12 @@ class HwpxBuilder:
         self.config = config
         self._items: list[dict] = []
         self._list_depth = 0
-        self._hwpx_available = False
+        self._hwpx_class = None
         try:
             from hwpx import HwpxDocument
-            self._hwpx_doc = HwpxDocument.new()
-            self._hwpx_available = True
-        except ImportError:
-            self._hwpx_doc = None
+            self._hwpx_class = HwpxDocument
+        except Exception:
+            self._hwpx_class = None
 
     def build(self, doc: Document) -> None:
         for node in doc.children:
@@ -59,10 +67,68 @@ class HwpxBuilder:
             self._add_paragraph(self.config.report_template.ending_mark, self.config.style.body, align="right")
 
     def save(self, path: Path) -> None:
-        if self._hwpx_available and self._hwpx_doc:
-            self._hwpx_doc.save_to_path(str(path))
-        else:
-            self._save_xml_ultimate(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if self._hwpx_class is not None:
+            try:
+                # Primary path: rely on python-hwpx package writer for compatibility.
+                self._save_with_python_hwpx(path)
+                return
+            except Exception as e:
+                logger.warning("python-hwpx save failed, fallback to XML: %s", e)
+        self._save_xml_ultimate(path)
+
+    def _save_with_python_hwpx(self, path: Path) -> None:
+        """Save via python-hwpx so package structure stays fully compatible."""
+        doc = self._hwpx_class.new()
+        first_para = doc.paragraphs[0] if doc.paragraphs else None
+        first_para_used = False
+
+        def add_text_paragraph(text: str) -> None:
+            nonlocal first_para_used
+            if not first_para_used and first_para is not None:
+                first_para.clear_text()
+                if text:
+                    first_para.add_run(text)
+                first_para_used = True
+                return
+            # Do not apply outline/paragraph styles here.
+            # Keep plain text paragraphs to avoid auto numbering from HWP styles.
+            doc.add_paragraph(text, inherit_style=True)
+
+        for item in self._items:
+            if item["type"] == "para":
+                lines = item["text"].splitlines() or [item["text"]]
+                for line in lines:
+                    add_text_paragraph(line)
+
+            elif item["type"] == "table":
+                rows = item["data"]
+                if not rows:
+                    continue
+                row_count = len(rows)
+                col_count = max(len(r) for r in rows)
+                table = doc.add_table(row_count, col_count)
+                for r_idx, row in enumerate(rows):
+                    for c_idx, cell_text in enumerate(row):
+                        table.set_cell_text(r_idx, c_idx, cell_text)
+
+            elif item["type"] == "image":
+                img_path = Path(item["path"])
+                if not img_path.exists():
+                    continue
+                ext = img_path.suffix.lstrip(".").lower() or "png"
+                if ext == "jpg":
+                    ext = "jpeg"
+                try:
+                    doc.add_image(img_path.read_bytes(), ext)
+                    add_text_paragraph(f"[image] {item.get('alt', '')}".strip())
+                except Exception:
+                    add_text_paragraph(f"[image] {img_path.name}")
+
+        if not first_para_used and first_para is not None:
+            first_para.clear_text()
+
+        doc.save_to_path(str(path))
 
     def _process_node(self, node: AstNode) -> None:
         match node:
@@ -102,11 +168,14 @@ class HwpxBuilder:
         for i, child in enumerate(node.children, start=node.start):
             if isinstance(child, ListItem):
                 text = self._extract_text(child).strip()
-                prefix = format_number(i, num_level.format)
-                indent = self._list_depth * self.config.numbering.indent.per_level_mm
+                indent_spaces = "    " * max(0, self._list_depth - 1)
                 style = CharStyle(**self.config.style.body.model_dump())
-                style.left_indent = indent
-                self._add_paragraph(f"{prefix} {text}", style)
+                style.left_indent = 0
+                if self._has_number_like_prefix(text):
+                    self._add_paragraph(f"{indent_spaces}{text}", style)
+                else:
+                    prefix = format_number(i, num_level.format)
+                    self._add_paragraph(f"{indent_spaces}{prefix} {text}", style)
         self._list_depth -= 1
 
     def _process_unordered_list(self, node: UnorderedList) -> None:
@@ -114,10 +183,13 @@ class HwpxBuilder:
         for child in node.children:
             if isinstance(child, ListItem):
                 text = self._extract_text(child).strip()
-                indent = self._list_depth * self.config.numbering.indent.per_level_mm
+                indent_spaces = "    " * max(0, self._list_depth - 1)
                 style = CharStyle(**self.config.style.body.model_dump())
-                style.left_indent = indent
-                self._add_paragraph(f"· {text}", style)
+                style.left_indent = 0
+                if self._has_bullet_like_prefix(text):
+                    self._add_paragraph(f"{indent_spaces}{text}", style)
+                else:
+                    self._add_paragraph(f"{indent_spaces}- {text}", style)
         self._list_depth -= 1
 
     def _process_table(self, node: Table) -> None:
@@ -132,7 +204,29 @@ class HwpxBuilder:
         if node.src: self._items.append({"type": "image", "path": node.src, "alt": node.alt or "image", "style": self.config.style.body})
 
     def _process_hr(self) -> None:
-        self._add_paragraph("────────────────────────────────", self.config.style.body, align="center")
+        self._add_paragraph("-" * 48, self.config.style.body, align="center")
+
+    @staticmethod
+    def _has_number_like_prefix(text: str) -> bool:
+        stripped = text.strip()
+        if not stripped:
+            return False
+        normalized = re.sub(r"^(?:[\ufeff\u200b]|\s|[#>])+", "", stripped)
+        # e.g. "1.개요", "1. 개요", "2.1.대외", "(1) 개요", "I. 개요", "A) 개요", "가. 개요"
+        # Also tolerate BOM / zero-width chars at the start.
+        pattern = (
+            r"^(?:[\ufeff\u200b]\s*)*"
+            r"(?:\(?\d+(?:\.\d+)*[.)]?|[IVXLCDM]+[.)]|[A-Za-z][.)]|[가-힣][.)])"
+            r"\s*"
+        )
+        return re.match(pattern, normalized, flags=re.IGNORECASE) is not None
+
+    @staticmethod
+    def _has_bullet_like_prefix(text: str) -> bool:
+        stripped = text.strip()
+        if not stripped:
+            return False
+        return re.match(r"^[-*+•]\s+", stripped) is not None
 
     def _extract_text(self, node: AstNode) -> str:
         parts = []
@@ -167,7 +261,9 @@ class HwpxBuilder:
                 pp = etree.SubElement(para_prs, f"{{{ns_h}}}paraPr", id=str(sid))
                 etree.SubElement(pp, f"{{{ns_h}}}align").set("type", {"left": "LEFT", "center": "CENTER", "right": "RIGHT"}.get(align, "LEFT"))
                 etree.SubElement(pp, f"{{{ns_h}}}margin").set("left", str(int(s.left_indent * 283)))
-                etree.SubElement(pp, f"{{{ns_h}}}lineSpacing").set("type", "PERCENT").set("value", str(int(s.line_spacing)))
+                line_spacing = etree.SubElement(pp, f"{{{ns_h}}}lineSpacing")
+                line_spacing.set("type", "PERCENT")
+                line_spacing.set("value", str(int(s.line_spacing)))
             return style_map[key]
 
         sec = etree.Element(f"{{{ns_p}}}sec", nsmap={"hp": ns_p, "hc": ns_c})
@@ -202,12 +298,73 @@ class HwpxBuilder:
                     etree.SubElement(pic, f"{{{ns_p}}}imgData").set("binDataIDRef", bin_name)
 
         fs = etree.SubElement(etree.SubElement(head, f"{{{ns_h}}}fontfaces"), f"{{{ns_h}}}fontset", lang="HANGUL")
-        etree.SubElement(fs, f"{{{ns_h}}}font", id="0", name="휴먼명조")
+        etree.SubElement(fs, f"{{{ns_h}}}font", id="0", name="?대㉫紐낆“")
 
-        with zipfile.ZipFile(str(path), "w") as zf:
-            zf.writestr("mimetype", "application/hwp+zip")
+        with zipfile.ZipFile(str(path), "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            # OCF requires uncompressed mimetype entry.
+            zf.writestr("mimetype", "application/hwp+zip", compress_type=zipfile.ZIP_STORED)
+
+            if ASSET_BASE_HWPX.exists():
+                with zipfile.ZipFile(str(ASSET_BASE_HWPX), "r") as template:
+                    for info in template.infolist():
+                        if info.filename in OVERRIDDEN_PACKAGE_PARTS:
+                            continue
+                        if info.filename.startswith("BinData/"):
+                            continue
+                        zf.writestr(info, template.read(info.filename))
+            else:
+                # Fallback skeleton when template asset is unavailable.
+                zf.writestr(
+                    "META-INF/container.xml",
+                    (
+                        '<?xml version="1.0" encoding="UTF-8"?>'
+                        '<ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" '
+                        'xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf">'
+                        "<ocf:rootfiles>"
+                        '<ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/>'
+                        "</ocf:rootfiles>"
+                        "</ocf:container>"
+                    ),
+                )
+                zf.writestr(
+                    "META-INF/manifest.xml",
+                    (
+                        '<?xml version="1.0" encoding="UTF-8"?>'
+                        '<odf:manifest xmlns:odf="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>'
+                    ),
+                )
+                zf.writestr("version.xml", '<?xml version="1.0" encoding="UTF-8"?><version app="md2hwp"/>')
+                zf.writestr("settings.xml", '<?xml version="1.0" encoding="UTF-8"?><settings/>')
+                zf.writestr("Preview/PrvText.txt", "md2hwp document preview")
+
             zf.writestr("Contents/section0.xml", etree.tostring(sec, encoding="UTF-8", xml_declaration=True))
             zf.writestr("Contents/header.xml", etree.tostring(head, encoding="UTF-8", xml_declaration=True))
-            for src_p, bin_n in images_to_pack: zf.write(str(src_p), f"BinData/{bin_n}")
-            img_manifest = "".join([f'<opf:item id="{b}" href="BinData/{b}" media-type="image/jpeg"/>' for _, b in images_to_pack])
-            zf.writestr("Contents/content.hpf", f'<?xml version="1.0" encoding="UTF-8"?><opf:package xmlns:opf="http://www.idpf.org/2007/opf" version="2.0"><opf:manifest><opf:item id="h" href="header.xml" media-type="xml"/><opf:item id="s" href="section0.xml" media-type="xml"/>{img_manifest}</opf:manifest><opf:spine><opf:itemref idref="s"/></opf:spine></opf:package>')
+
+            manifest_items: list[str] = [
+                '<opf:item id="header" href="Contents/header.xml" media-type="application/xml"/>',
+                '<opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/>',
+                '<opf:item id="settings" href="settings.xml" media-type="application/xml"/>',
+            ]
+            spine_items: list[str] = [
+                '<opf:itemref idref="header" linear="yes"/>',
+                '<opf:itemref idref="section0" linear="yes"/>',
+            ]
+
+            for idx, (src_p, bin_n) in enumerate(images_to_pack, start=1):
+                zf.write(str(src_p), f"BinData/{bin_n}")
+                media_type = mimetypes.guess_type(src_p.name)[0] or "application/octet-stream"
+                manifest_items.append(
+                    f'<opf:item id="img{idx}" href="BinData/{bin_n}" media-type="{media_type}"/>'
+                )
+
+            zf.writestr(
+                "Contents/content.hpf",
+                (
+                    '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>'
+                    '<opf:package xmlns:opf="http://www.idpf.org/2007/opf/" version="2.0">'
+                    f"<opf:manifest>{''.join(manifest_items)}</opf:manifest>"
+                    f"<opf:spine>{''.join(spine_items)}</opf:spine>"
+                    "</opf:package>"
+                ),
+            )
+
