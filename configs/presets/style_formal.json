@@ -1,0 +1,15 @@
+{
+  "heading1": { "font_name": "HY견고딕", "font_size": 16, "bold": true, "space_before": 20, "space_after": 10 },
+  "heading2": { "font_name": "HY중고딕", "font_size": 14, "bold": true, "space_before": 16, "space_after": 8 },
+  "heading3": { "font_name": "휴먼명조", "font_size": 12, "bold": true, "space_before": 12, "space_after": 6 },
+  "heading4": { "font_name": "휴먼명조", "font_size": 11, "bold": true, "space_before": 8, "space_after": 4 },
+  "heading5": { "font_name": "휴먼명조", "font_size": 10.5, "bold": true, "space_before": 6, "space_after": 3 },
+  "heading6": { "font_name": "휴먼명조", "font_size": 10, "bold": true, "italic": true },
+  "body": { "font_name": "휴먼명조", "font_size": 11, "letter_spacing": -2, "char_width": 95, "line_spacing": 160, "space_after": 4 },
+  "code_inline": { "font_name": "D2Coding", "font_size": 10, "background_color": "#F0F0F0" },
+  "code_block": { "font_name": "D2Coding", "font_size": 9, "line_spacing": 130, "background_color": "#F5F5F5" },
+  "blockquote": { "font_name": "휴먼명조", "font_size": 11, "italic": true, "left_indent": 10, "color": "#555555" },
+  "table_header": { "font_name": "한컴돋움", "font_size": 10, "bold": true, "align": "center" },
+  "table_body": { "font_name": "한컴돋움", "font_size": 10 },
+  "caption": { "font_name": "휴먼명조", "font_size": 9, "italic": true, "align": "center" }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "\uc5c5\ubb34\ubcf4\uace0",
+  "display_name": "\uc5c5\ubb34\ubcf4\uace0",
+  "sections": ["\ud45c\uc9c0", "\ubaa9\ucc28", "\ubcf8\ubb38", "\ubd80\ub85d"],
+  "cover_page": {
+    "enabled": true,
+    "fields": [
+      "\ubcf4\uace0\uc11c \uc81c\ubaa9",
+      "\uc791\uc131\uc790",
+      "\uc791\uc131\uc77c",
+      "\ubd80\uc11c",
+      "\ubcf4\uace0 \ub300\uc0c1"
+    ]
+  },
+  "toc": { "enabled": true, "depth": 3 },
+  "fixed_fields": [
+    "\uc5c5\ubb34 \uac1c\uc694",
+    "\uc9c4\ud589 \ud604\ud669",
+    "\uc8fc\uc694 \uc774\uc288 \ubc0f \ub9ac\uc2a4\ud06c",
+    "\ud5a5\ud6c4 \uacc4\ud68d"
+  ],
+  "ending_mark": "\ub05d",
+  "default_style_preset": "formal"
+}

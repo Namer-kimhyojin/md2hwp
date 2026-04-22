@@ -1,0 +1,15 @@
+{
+  "heading1": { "font_name": "바탕", "font_size": 16, "bold": true, "space_before": 24, "space_after": 12 },
+  "heading2": { "font_name": "바탕", "font_size": 14, "bold": true, "space_before": 18, "space_after": 9 },
+  "heading3": { "font_name": "바탕", "font_size": 12, "bold": true, "space_before": 12, "space_after": 6 },
+  "heading4": { "font_name": "바탕", "font_size": 11, "bold": true },
+  "heading5": { "font_name": "바탕", "font_size": 10.5, "bold": true },
+  "heading6": { "font_name": "바탕", "font_size": 10, "bold": true, "italic": true },
+  "body": { "font_name": "바탕", "font_size": 10, "line_spacing": 200, "space_after": 6 },
+  "code_inline": { "font_name": "D2Coding", "font_size": 9 },
+  "code_block": { "font_name": "D2Coding", "font_size": 9, "line_spacing": 150, "background_color": "#F5F5F5" },
+  "blockquote": { "font_name": "바탕", "font_size": 10, "italic": true, "left_indent": 15, "color": "#444444" },
+  "table_header": { "font_name": "바탕", "font_size": 9, "bold": true, "align": "center" },
+  "table_body": { "font_name": "바탕", "font_size": 9 },
+  "caption": { "font_name": "바탕", "font_size": 8.5, "italic": true, "align": "center" }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "\uc77c\ubc18\ubcf4\uace0\uc11c",
+  "display_name": "\uc77c\ubc18 \ubcf4\uace0\uc11c",
+  "sections": ["\ubcf8\ubb38"],
+  "cover_page": { "enabled": false, "fields": [] },
+  "toc": { "enabled": false, "depth": 2 },
+  "fixed_fields": [
+    "\uc694\uc57d",
+    "\ucd94\uc9c4 \ubc30\uacbd",
+    "\uc8fc\uc694 \ub0b4\uc6a9",
+    "\uacb0\ub860 \ubc0f \uc81c\uc548"
+  ],
+  "ending_mark": "",
+  "default_style_preset": "modern"
+}

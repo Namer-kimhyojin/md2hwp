@@ -1,0 +1,8 @@
+{
+  "name": "grid",
+  "display_name": "격자",
+  "header_style": { "background_color": "#F2F2F2", "font_color": "#000000", "bold": true, "align": "center" },
+  "body_style": { "background_color": "#FFFFFF", "font_color": "#000000" },
+  "border_style": { "type": "solid", "width": 0.4, "color": "#808080" },
+  "alternate_row_color": null
+}

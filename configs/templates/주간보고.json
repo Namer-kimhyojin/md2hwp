@@ -1,0 +1,16 @@
+{
+  "name": "\uc8fc\uac04\ubcf4\uace0",
+  "display_name": "\uc8fc\uac04\ubcf4\uace0",
+  "sections": ["\ubcf8\ubb38"],
+  "cover_page": { "enabled": false, "fields": [] },
+  "toc": { "enabled": false, "depth": 2 },
+  "fixed_fields": [
+    "\ubcf4\uace0 \uae30\uac04",
+    "\uae08\uc8fc \uc2e4\uc801",
+    "\ucc28\uc8fc \uacc4\ud68d",
+    "\uc774\uc288 \uc0ac\ud56d",
+    "\uac74\uc758 \uc0ac\ud56d"
+  ],
+  "ending_mark": "\ub05d",
+  "default_style_preset": "formal"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "official",
+  "display_name": "공문서",
+  "header_style": { "background_color": "#D9D9D9", "font_color": "#000000", "bold": true, "align": "center" },
+  "body_style": { "background_color": "#FFFFFF", "font_color": "#000000" },
+  "border_style": { "type": "solid", "width": 0.5, "color": "#000000" },
+  "alternate_row_color": null
+}

@@ -1,0 +1,7 @@
+{
+  "paper_size": { "type": "A4", "width_mm": 210, "height_mm": 297, "orientation": "portrait" },
+  "margins": { "top": 30, "bottom": 15, "left": 20, "right": 15, "header": 10, "footer": 10, "gutter": 0 },
+  "header": { "enabled": true, "text": "", "font_name": "맑은 고딕", "font_size": 9, "align": "center" },
+  "footer": { "enabled": true, "text": "- {page} -", "font_name": "맑은 고딕", "font_size": 9, "align": "center" },
+  "page_numbering": { "enabled": true, "format": "decimal", "start_from": 1, "position": "footer_center" }
+}

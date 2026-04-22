@@ -1,0 +1,13 @@
+{
+  "preset_name": "korean_official",
+  "levels": [
+    { "level": 1, "format": "decimal_dot", "start": 1 },
+    { "level": 2, "format": "korean_ga_dot", "start": 1 },
+    { "level": 3, "format": "paren_decimal", "start": 1 },
+    { "level": 4, "format": "paren_korean_ga", "start": 1 },
+    { "level": 5, "format": "decimal_paren", "start": 1 },
+    { "level": 6, "format": "korean_ga_paren", "start": 1 },
+    { "level": 7, "format": "circled_decimal", "start": 1 }
+  ],
+  "indent": { "per_level_mm": 5.0, "content_gap_mm": 2.0 }
+}

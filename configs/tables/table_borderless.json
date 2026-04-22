@@ -1,0 +1,8 @@
+{
+  "name": "borderless",
+  "display_name": "보더리스",
+  "header_style": { "background_color": "transparent", "font_color": "#000000", "bold": true, "align": "left" },
+  "body_style": { "background_color": "transparent", "font_color": "#333333" },
+  "border_style": { "type": "none", "width": 0, "color": "#000000" },
+  "alternate_row_color": "#F8F8F8"
+}

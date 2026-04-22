@@ -1,0 +1,8 @@
+{
+  "name": "striped",
+  "display_name": "줄무늬",
+  "header_style": { "background_color": "#2E75B6", "font_color": "#FFFFFF", "bold": true, "align": "center" },
+  "body_style": { "background_color": "#FFFFFF", "font_color": "#000000" },
+  "border_style": { "type": "solid", "width": 0.4, "color": "#BFBFBF" },
+  "alternate_row_color": "#D9E2F3"
+}

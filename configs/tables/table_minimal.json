@@ -1,0 +1,8 @@
+{
+  "name": "minimal",
+  "display_name": "미니멀",
+  "header_style": { "background_color": "transparent", "font_color": "#000000", "bold": true, "align": "center", "border_bottom": { "type": "solid", "width": 2.0, "color": "#000000" } },
+  "body_style": { "background_color": "transparent", "font_color": "#333333" },
+  "border_style": { "type": "none", "width": 0, "color": "#000000" },
+  "alternate_row_color": null
+}

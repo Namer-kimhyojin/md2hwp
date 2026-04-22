@@ -1,0 +1,11 @@
+{
+  "preset_name": "academic",
+  "levels": [
+    { "level": 1, "format": "upper_roman", "start": 1 },
+    { "level": 2, "format": "decimal_dot", "start": 1 },
+    { "level": 3, "format": "lower_alpha", "start": 1 },
+    { "level": 4, "format": "paren_decimal", "start": 1 },
+    { "level": 5, "format": "circled_decimal", "start": 1 }
+  ],
+  "indent": { "per_level_mm": 7.0, "content_gap_mm": 3.0 }
+}
