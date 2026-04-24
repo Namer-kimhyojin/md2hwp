@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -18,14 +20,18 @@ from md2hwp.config.models import (
 )
 
 # 프리셋 디렉토리: 패키지 내 configs/
-_CONFIGS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "configs"
+_DEFAULT_CONFIGS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "configs"
+_INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]+')
 
 
 class ConfigLoader:
     """JSON 프리셋 로드, 병합 및 사용자 설정 관리."""
 
     def __init__(self, configs_dir: Optional[Path] = None):
-        self.configs_dir = configs_dir or _CONFIGS_DIR
+        env_configs_dir = os.getenv("MD2HWP_CONFIGS_DIR")
+        self.configs_dir = configs_dir or (
+            Path(env_configs_dir).expanduser() if env_configs_dir else _DEFAULT_CONFIGS_DIR
+        )
 
     # ── 프리셋 목록 ──────────────────────────────
 
@@ -34,53 +40,54 @@ class ConfigLoader:
         presets_dir = self.configs_dir / "presets"
         if not presets_dir.exists():
             return []
-        return [
+        return sorted([
             p.stem.replace("style_", "")
             for p in presets_dir.glob("style_*.json")
-        ]
+        ])
 
     def list_numbering_presets(self) -> list[str]:
         """사용 가능한 번호부여 프리셋 이름 목록."""
         presets_dir = self.configs_dir / "presets"
         if not presets_dir.exists():
             return []
-        return [
+        return sorted([
             p.stem.replace("numbering_", "")
             for p in presets_dir.glob("numbering_*.json")
-        ]
+        ])
 
     def list_table_templates(self) -> list[str]:
         """사용 가능한 표 템플릿 이름 목록."""
         tables_dir = self.configs_dir / "tables"
         if not tables_dir.exists():
             return []
-        return [
+        return sorted([
             p.stem.replace("table_", "")
             for p in tables_dir.glob("table_*.json")
-        ]
+        ])
 
     def list_report_templates(self) -> list[str]:
         """사용 가능한 보고서 템플릿 이름 목록."""
         templates_dir = self.configs_dir / "templates"
         if not templates_dir.exists():
             return []
-        return [p.stem for p in templates_dir.glob("*.json")]
+        return sorted([p.stem for p in templates_dir.glob("*.json")])
 
     def list_layout_presets(self) -> list[str]:
         """사용 가능한 문서 규격 프리셋 목록."""
         layouts_dir = self.configs_dir / "layouts"
         if not layouts_dir.exists():
             return []
-        return [
+        return sorted([
             p.stem.replace("layout_", "")
             for p in layouts_dir.glob("layout_*.json")
-        ]
+        ])
 
     # ── 개별 로드 ──────────────────────────────
 
     def _load_json(self, path: Path) -> dict:
         """JSON 파일 로드."""
-        with open(path, "r", encoding="utf-8") as f:
+        # Accept UTF-8 with/without BOM for compatibility with externally edited files.
+        with open(path, "r", encoding="utf-8-sig") as f:
             return json.load(f)
 
     def load_style_preset(self, name: str) -> StyleConfig:
@@ -192,6 +199,96 @@ class ConfigLoader:
         return config
 
     # ── 저장/불러오기 ──────────────────────────
+
+    @staticmethod
+    def normalize_preset_name(name: str) -> str:
+        """프리셋 이름을 파일명으로 안전하게 정규화."""
+        normalized = _INVALID_FILENAME_CHARS.sub("_", name.strip())
+        normalized = re.sub(r"\s+", "_", normalized)
+        normalized = normalized.strip("._")
+        if not normalized:
+            raise ValueError("프리셋 이름이 비어 있습니다.")
+        return normalized
+
+    def _save_json(self, path: Path, payload: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    @staticmethod
+    def _delete_file(path: Path, label: str) -> None:
+        if not path.exists():
+            raise FileNotFoundError(f"{label} 파일이 없습니다: {path.name}")
+        path.unlink()
+
+    def save_style_preset(self, name: str, style: StyleConfig) -> str:
+        """스타일 프리셋 저장."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "presets" / f"style_{safe_name}.json"
+        self._save_json(path, style.model_dump(mode="json"))
+        return safe_name
+
+    def save_numbering_preset(self, name: str, numbering: NumberingConfig) -> str:
+        """번호부여 프리셋 저장."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "presets" / f"numbering_{safe_name}.json"
+        self._save_json(path, numbering.model_dump(mode="json"))
+        return safe_name
+
+    def save_table_template(self, name: str, table: TableStyle) -> str:
+        """표 템플릿 저장."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "tables" / f"table_{safe_name}.json"
+        payload = table.model_dump(mode="json")
+        payload["name"] = safe_name
+        self._save_json(path, payload)
+        return safe_name
+
+    def save_report_template(self, name: str, report: ReportTemplateConfig) -> str:
+        """보고서 템플릿 저장."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "templates" / f"{safe_name}.json"
+        payload = report.model_dump(mode="json")
+        payload["name"] = safe_name
+        self._save_json(path, payload)
+        return safe_name
+
+    def save_layout_preset(self, name: str, layout: DocumentLayoutConfig) -> str:
+        """문서 레이아웃 프리셋 저장."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "layouts" / f"layout_{safe_name}.json"
+        self._save_json(path, layout.model_dump(mode="json"))
+        return safe_name
+
+    def delete_style_preset(self, name: str) -> None:
+        """스타일 프리셋 삭제."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "presets" / f"style_{safe_name}.json"
+        self._delete_file(path, "스타일 프리셋")
+
+    def delete_numbering_preset(self, name: str) -> None:
+        """넘버링 프리셋 삭제."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "presets" / f"numbering_{safe_name}.json"
+        self._delete_file(path, "넘버링 프리셋")
+
+    def delete_table_template(self, name: str) -> None:
+        """표 템플릿 삭제."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "tables" / f"table_{safe_name}.json"
+        self._delete_file(path, "표 템플릿")
+
+    def delete_report_template(self, name: str) -> None:
+        """문서 템플릿 삭제."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "templates" / f"{safe_name}.json"
+        self._delete_file(path, "문서 템플릿")
+
+    def delete_layout_preset(self, name: str) -> None:
+        """문서 레이아웃 프리셋 삭제."""
+        safe_name = self.normalize_preset_name(name)
+        path = self.configs_dir / "layouts" / f"layout_{safe_name}.json"
+        self._delete_file(path, "문서 레이아웃 프리셋")
 
     def save_user_config(self, config: FullConfig, path: Path) -> None:
         """사용자 설정을 JSON으로 저장."""

@@ -35,11 +35,15 @@ def convert_single(
     Returns:
         생성된 HWPX 파일 경로
     """
-    md_text = input_path.read_text(encoding="utf-8")
+    try:
+        md_text = input_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        logger.warning("인코딩 오류 (UTF-8 아님), latin-1로 재시도: %s", input_path)
+        md_text = input_path.read_text(encoding="latin-1")
     if output_path is None:
         output_path = input_path.with_suffix(".hwpx")
 
-    result = convert_md_to_hwpx(md_text, config, output_path)
+    result = convert_md_to_hwpx(md_text, config, output_path, source_dir=input_path.parent)
     logger.info("단일 변환 완료: %s → %s", input_path, result)
     return result
 
@@ -107,7 +111,12 @@ def convert_merge(
     md_files = sorted(input_dir.glob(pattern))
 
     if sort_key == "modified":
-        md_files.sort(key=lambda p: p.stat().st_mtime)
+        def _safe_mtime(p: Path) -> float:
+            try:
+                return p.stat().st_mtime
+            except OSError:
+                return 0.0
+        md_files.sort(key=_safe_mtime)
     else:
         md_files.sort(key=lambda p: p.name)
 
@@ -121,14 +130,18 @@ def convert_merge(
     # 모든 MD를 하나로 합치되, 파일별 구분 (수평선) 추가
     merged_parts: list[str] = []
     for md_file in md_files:
-        md_text = md_file.read_text(encoding="utf-8")
+        try:
+            md_text = md_file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            logger.warning("인코딩 오류 (UTF-8 아님), latin-1로 재시도: %s", md_file)
+            md_text = md_file.read_text(encoding="latin-1")
         normalized = normalize_markdown(md_text)
         merged_parts.append(normalized)
 
     # 구분선으로 파일 간 구분
     merged_text = "\n\n---\n\n".join(merged_parts)
 
-    result = convert_md_to_hwpx(merged_text, config, output_path)
+    result = convert_md_to_hwpx(merged_text, config, output_path, source_dir=input_dir)
     logger.info(
         "병합 변환 완료: %d개 파일 → %s", len(md_files), result
     )

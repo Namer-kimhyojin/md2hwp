@@ -1,8 +1,46 @@
 {
   "name": "borderless",
-  "display_name": "보더리스",
-  "header_style": { "background_color": "transparent", "font_color": "#000000", "bold": true, "align": "left" },
-  "body_style": { "background_color": "transparent", "font_color": "#333333" },
-  "border_style": { "type": "none", "width": 0, "color": "#000000" },
-  "alternate_row_color": "#F8F8F8"
+  "fit_to_column": true,
+  "width_percent": 100,
+  "fixed_width_mm": null,
+  "table_align": "left",
+  "cell_padding_mm": 0.0,
+  "header_row_height_mm": null,
+  "body_row_height_mm": null,
+  "header_style": {
+    "background_color": "transparent",
+    "font_color": "#ffffff",
+    "bold": true,
+    "align": "center",
+    "vertical_align": "center",
+    "border_bottom": {
+      "type": "double",
+      "width": 1.0,
+      "color": "#000000"
+    }
+  },
+  "body_style": {
+    "background_color": "#FFFFFF",
+    "font_color": "#333333",
+    "bold": false,
+    "align": "center",
+    "vertical_align": "center",
+    "border_bottom": null
+  },
+  "border_style": {
+    "type": "solid",
+    "width": 1.0,
+    "color": "#000000"
+  },
+  "outer_border_style": {
+    "type": "solid",
+    "width": 1.0,
+    "color": "#000000"
+  },
+  "inner_border_style": {
+    "type": "dotted",
+    "width": 1.0,
+    "color": "#000000"
+  },
+  "alternate_row_color": null
 }

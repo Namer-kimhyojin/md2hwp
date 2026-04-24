@@ -1,0 +1,21 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Test cache
+.pytest_cache/
+
+# Local virtual environment
+.venv/
+
+# Local app state and scratch output
+.md2hwp_tmp/
+configs/user/
+.claude/
+
+# Local one-off conversion outputs
+test_inline*.hwpx
+
+# Generated probe/debug fixtures
+tests/fixtures/_*.md
+tests/fixtures/_*.hwpx

@@ -53,6 +53,7 @@ class BlockQuote(AstNode):
 class OrderedList(AstNode):
     """순서 리스트."""
     start: int = 1
+    marker: str = "."  # "." or ")" — the list marker character from source
 
 
 @dataclass

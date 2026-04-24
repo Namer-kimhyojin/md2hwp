@@ -1,8 +1,17 @@
 """md2hwp 통합 테스트."""
 
 from pathlib import Path
+import shutil
+import uuid
 
-from md2hwp.config.models import FullConfig, StyleConfig, CharStyle, NumberingConfig, NumberFormat
+from md2hwp.config.models import (
+    FullConfig,
+    StyleConfig,
+    CharStyle,
+    NumberingConfig,
+    NumberFormat,
+    TableStyle,
+)
 from md2hwp.config.loader import ConfigLoader
 from md2hwp.normalizer import normalize_markdown
 from md2hwp.parser.md_parser import parse_markdown
@@ -31,6 +40,52 @@ class TestConfig:
         loader = ConfigLoader()
         styles = loader.list_style_presets()
         assert isinstance(styles, list)
+
+    def test_loader_save_and_load_custom_presets(self):
+        tmp_root = FIXTURE_DIR / f"_tmp_loader_{uuid.uuid4().hex}"
+        try:
+            loader = ConfigLoader(configs_dir=tmp_root)
+            config = FullConfig()
+            config.style.heading1.font_name = "테스트폰트"
+            config.numbering.indent.per_level_spaces = 3
+            config.table_templates.default_template = "default"
+            config.table_templates.templates["default"] = TableStyle(
+                name="default",
+                display_name="기본표",
+            )
+
+            saved_style = loader.save_style_preset("내 스타일", config.style)
+            saved_numbering = loader.save_numbering_preset("내 스타일", config.numbering)
+            saved_table = loader.save_table_template("내 스타일", config.table_templates.templates["default"])
+
+            assert saved_style == "내_스타일"
+            assert saved_numbering == "내_스타일"
+            assert saved_table == "내_스타일"
+
+            assert "내_스타일" in loader.list_style_presets()
+            assert "내_스타일" in loader.list_numbering_presets()
+            assert "내_스타일" in loader.list_table_templates()
+
+            loaded_style = loader.load_style_preset("내_스타일")
+            loaded_numbering = loader.load_numbering_preset("내_스타일")
+            loaded_table = loader.load_table_template("내_스타일")
+
+            assert loaded_style.heading1.font_name == "테스트폰트"
+            assert loaded_numbering.indent.per_level_spaces == 3
+            assert loaded_table.name == "내_스타일"
+            assert loaded_table.display_name == "기본표"
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
+
+    def test_loader_normalize_preset_name_validation(self):
+        assert ConfigLoader.normalize_preset_name(" Team Preset 01 ") == "Team_Preset_01"
+        assert ConfigLoader.normalize_preset_name("팀:공용/프리셋") == "팀_공용_프리셋"
+        raised = False
+        try:
+            ConfigLoader.normalize_preset_name("   ")
+        except ValueError:
+            raised = True
+        assert raised
 
 
 # ── Normalizer 테스트 ──────────────────────────

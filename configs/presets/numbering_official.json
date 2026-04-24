@@ -1,13 +1,52 @@
 {
-  "preset_name": "korean_official",
+  "mode": "auto",
+  "use_business_symbols": false,
   "levels": [
-    { "level": 1, "format": "decimal_dot", "start": 1 },
-    { "level": 2, "format": "korean_ga_dot", "start": 1 },
-    { "level": 3, "format": "paren_decimal", "start": 1 },
-    { "level": 4, "format": "paren_korean_ga", "start": 1 },
-    { "level": 5, "format": "decimal_paren", "start": 1 },
-    { "level": 6, "format": "korean_ga_paren", "start": 1 },
-    { "level": 7, "format": "circled_decimal", "start": 1 }
+    {
+      "level": 1,
+      "format": "decimal_dot",
+      "start": 1
+    },
+    {
+      "level": 2,
+      "format": "korean_ga_dot",
+      "start": 1
+    },
+    {
+      "level": 3,
+      "format": "decimal_paren",
+      "start": 1
+    },
+    {
+      "level": 4,
+      "format": "korean_ga_paren",
+      "start": 1
+    },
+    {
+      "level": 5,
+      "format": "paren_decimal",
+      "start": 1
+    },
+    {
+      "level": 6,
+      "format": "paren_korean_ga",
+      "start": 1
+    },
+    {
+      "level": 7,
+      "format": "circled_decimal",
+      "start": 1
+    }
   ],
-  "indent": { "per_level_mm": 5.0, "content_gap_mm": 2.0 }
+  "bullet_levels": [
+    "-",
+    "·",
+    "◦"
+  ],
+  "indent": {
+    "per_level_mm": 0.0,
+    "per_level_spaces": 1,
+    "apply_hanging_indent": true,
+    "content_gap_mm": 0.0
+  }
 }

@@ -79,7 +79,8 @@ def _build_ast(tokens: list, parent: AstNode) -> None:
 
         elif t_type == "ordered_list_open":
             start = token.attrGet("start") or 1
-            node = OrderedList(start=int(start))
+            marker = token.markup or "."
+            node = OrderedList(start=int(start), marker=marker)
             i = _collect_children_until(tokens, i + 1, "ordered_list_close", node)
             parent.children.append(node)
 

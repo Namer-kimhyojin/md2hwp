@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from md2hwp.config.loader import ConfigLoader
@@ -100,10 +102,61 @@ def main() -> None:
 def _launch_ui() -> None:
     """Run Streamlit web UI."""
     app_path = Path(__file__).parent / "app.py"
-    subprocess.run(
-        [sys.executable, "-m", "streamlit", "run", str(app_path)],
-        check=True,
+    project_root = Path(__file__).resolve().parents[2]
+    scripts_dir = project_root / ".venv" / "Scripts"
+    venv_python = scripts_dir / "python.exe"
+    venv_pythonw = scripts_dir / "pythonw.exe"
+    log_dir = project_root / ".md2hwp_tmp"
+    stdout_path = log_dir / "ui-stdout.log"
+    stderr_path = log_dir / "ui-stderr.log"
+
+    if os.name == "nt":
+        python_exec = str(venv_pythonw if venv_pythonw.exists() else venv_python if venv_python.exists() else sys.executable)
+        env = os.environ.copy()
+        env.setdefault("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+        log_dir.mkdir(parents=True, exist_ok=True)
+
+        creationflags = 0
+        if Path(python_exec).name.lower() == "python.exe":
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        with stdout_path.open("ab") as stdout_handle, stderr_path.open("ab") as stderr_handle:
+            proc = subprocess.Popen(
+                [python_exec, "-m", "streamlit", "run", str(app_path)],
+                cwd=project_root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_handle,
+                stderr=stderr_handle,
+                creationflags=creationflags,
+            )
+
+        time.sleep(1.0)
+        if proc.poll() is not None:
+            print(
+                "[ERROR] UI process exited unexpectedly. "
+                "Close existing Streamlit processes and try again."
+            )
+            print(f"[INFO] Python used: {python_exec}")
+            print(f"[INFO] Logs: {stderr_path}")
+            sys.exit(proc.returncode or 1)
+
+        print("[INFO] UI started: http://127.0.0.1:8501")
+        print(f"[INFO] Logs: {stdout_path}")
+        return
+
+    python_exec = str(venv_python) if venv_python.exists() else sys.executable
+    result = subprocess.run(
+        [python_exec, "-m", "streamlit", "run", str(app_path)],
+        check=False,
     )
+    if result.returncode != 0:
+        print(
+            "[ERROR] UI process exited unexpectedly. "
+            "Close existing Streamlit processes and try again."
+        )
+        print(f"[INFO] Python used: {python_exec}")
+        sys.exit(result.returncode)
 
 
 if __name__ == "__main__":
