@@ -1,5 +1,6 @@
 {
   "name": "borderless",
+  "display_name": null,
   "fit_to_column": true,
   "width_percent": 100,
   "fixed_width_mm": null,
@@ -8,7 +9,7 @@
   "header_row_height_mm": null,
   "body_row_height_mm": null,
   "header_style": {
-    "background_color": "transparent",
+    "background_color": "#757373",
     "font_color": "#ffffff",
     "bold": true,
     "align": "center",
@@ -20,8 +21,8 @@
     }
   },
   "body_style": {
-    "background_color": "#FFFFFF",
-    "font_color": "#333333",
+    "background_color": "transparent",
+    "font_color": "#000000",
     "bold": false,
     "align": "center",
     "vertical_align": "center",
@@ -42,5 +43,10 @@
     "width": 1.0,
     "color": "#000000"
   },
-  "alternate_row_color": null
+  "hide_outer_side_borders": true,
+  "alternate_row_color": null,
+  "cell_single_line": true,
+  "repeat_header": true,
+  "page_break_by_cell": true,
+  "treat_as_char": false
 }

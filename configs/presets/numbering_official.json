@@ -1,52 +1,153 @@
 {
   "mode": "auto",
+  "indent_mode": "space",
   "use_business_symbols": false,
   "levels": [
     {
       "level": 1,
+      "list_type": "auto",
       "format": "decimal_dot",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 2,
+      "list_type": "auto",
       "format": "korean_ga_dot",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 3,
+      "list_type": "auto",
       "format": "decimal_paren",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 4,
+      "list_type": "auto",
       "format": "korean_ga_paren",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 5,
-      "format": "paren_decimal",
-      "start": 1
+      "list_type": "auto",
+      "format": "decimal_paren",
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 6,
+      "list_type": "auto",
       "format": "paren_korean_ga",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": false,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     },
     {
       "level": 7,
+      "list_type": "auto",
       "format": "circled_decimal",
-      "start": 1
+      "start": 1,
+      "bullet_symbol": "ㅁ",
+      "use_as_body": true,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
+    },
+    {
+      "level": 8,
+      "list_type": "auto",
+      "format": "decimal_dot",
+      "start": 1,
+      "bullet_symbol": "ㅇ",
+      "use_as_body": true,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
+    },
+    {
+      "level": 9,
+      "list_type": "auto",
+      "format": "decimal_dot",
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": true,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
+    },
+    {
+      "level": 10,
+      "list_type": "auto",
+      "format": "decimal_dot",
+      "start": 1,
+      "bullet_symbol": "-",
+      "use_as_body": true,
+      "space_before_mm": 0.0,
+      "space_after_mm": 0.0,
+      "per_level_spaces": 1,
+      "apply_hanging_indent": true,
+      "per_level_mm": 0.0,
+      "content_gap_mm": 0.0
     }
-  ],
-  "bullet_levels": [
-    "-",
-    "·",
-    "◦"
   ],
   "indent": {
     "per_level_mm": 0.0,
     "per_level_spaces": 1,
-    "apply_hanging_indent": true,
+    "apply_hanging_indent": false,
     "content_gap_mm": 0.0
   }
 }

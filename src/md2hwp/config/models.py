@@ -57,6 +57,15 @@ class StyleConfig(BaseModel):
     body: CharStyle = CharStyle(
         font_name="휴먼명조", font_size=11, letter_spacing=-2, char_width=95, line_spacing=160, space_after=4
     )
+    body2: CharStyle = CharStyle(
+        font_name="휴먼명조", font_size=10.5, letter_spacing=-2, char_width=95, line_spacing=160, space_after=4
+    )
+    body3: CharStyle = CharStyle(
+        font_name="휴먼명조", font_size=10, letter_spacing=-2, char_width=95, line_spacing=160, space_after=4
+    )
+    body4: CharStyle = CharStyle(
+        font_name="휴먼명조", font_size=9.5, letter_spacing=-2, char_width=95, line_spacing=160, space_after=4
+    )
     code_inline: CharStyle = CharStyle(font_name="D2Coding", font_size=10, background_color="#F0F0F0")
     code_block: CharStyle = CharStyle(
         font_name="D2Coding", font_size=9, line_spacing=130, background_color="#F5F5F5"
@@ -93,6 +102,11 @@ class NumberingLevel(BaseModel):
     """Single numbering level format."""
 
     level: int = Field(ge=1, le=10)
+    list_type: str = Field(
+        default="auto",
+        pattern=r"^(auto|ol|ul)$",
+        description="목록 유형 강제: auto=소스 따름, ol=순서 목록 강제, ul=비순서 목록 강제",
+    )
     format: NumberFormat = NumberFormat.DECIMAL_DOT
     start: int = Field(default=1, ge=0)
     bullet_symbol: str = Field(default="-", description="비순서 목록(UL)에 사용할 기호 (이 레벨)")
@@ -121,6 +135,11 @@ class NumberingConfig(BaseModel):
         default="preserve",
         pattern=r"^(preserve|auto|outline)$",
         description="Keep source numbering (preserve), assign automatic numbering (auto), or use HWP outline styles (outline)",
+    )
+    indent_mode: str = Field(
+        default="space",
+        pattern=r"^(space|paragraph)$",
+        description="Indentation method: space=leading whitespace characters, paragraph=paraPr leftMargin (mm)",
     )
     use_business_symbols: bool = Field(
         default=False,

@@ -106,7 +106,6 @@ def _patch_hwpx_orientation(path: Path, orientation_val: str) -> None:
     import io
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            names = zf.namelist()
             sec_data = zf.read("Contents/section0.xml")
         # Patch the landscape attribute.
         target = f'landscape="{orientation_val}"'.encode()
@@ -156,9 +155,11 @@ class HwpxBuilder:
     def __init__(self, config: FullConfig, source_dir: Optional[Path] = None):
         self.config = config
         self._items: list[dict] = []
-        self._list_depth = 0
-        self._heading_level = 0
-        self._heading_counters: dict[int, int] = {}
+        # 방안B: 통합 위계 상태
+        self._effective_level: int = 0       # 현재 위계 단계 (1-based, 0=문서 루트)
+        self._effective_heading_base: int = 0  # 마지막 실제 heading의 effective_level
+        self._list_depth: int = 0             # 현재 리스트 중첩 깊이 (임시 컨텍스트용)
+        self._counters: dict[int, int] = {}   # effective_level → 순서 카운터
         self._source_dir = source_dir
         self._hwpx_class = None
         _install_hwpx_warning_filter()
@@ -423,6 +424,9 @@ class HwpxBuilder:
 
         self._apply_document_layout(doc)
 
+        # 한글 개요번호 자동 적용 방지: header의 모든 paraPr OUTLINE → NONE 강제 패치
+        self._strip_outline_from_header(doc)
+
         if not first_para_used and first_para is not None:
             first_para.clear_text()
 
@@ -456,6 +460,12 @@ class HwpxBuilder:
         height_hwp = self._mm_to_hwp(paper.height_mm)
 
         for section in doc.sections:
+            # 개요번호 자동 적용 방지: outlineShapeIDRef를 0으로 설정
+            ns_p = "http://www.hancom.co.kr/hwpml/2011/paragraph"
+            sec_pr = section.element.find(f".//{{{ns_p}}}secPr")
+            if sec_pr is not None:
+                sec_pr.set("outlineShapeIDRef", "0")
+
             props = section.properties
             props.set_page_size(
                 width=width_hwp,
@@ -482,6 +492,24 @@ class HwpxBuilder:
                 props.set_footer_text(layout.footer.text or "", page_type="BOTH")
             else:
                 props.remove_footer(page_type="BOTH")
+
+    @staticmethod
+    def _strip_outline_from_header(doc) -> None:
+        """header의 모든 paraPr heading type=OUTLINE → NONE, numbering paraHead 제거.
+        한글이 파일 열 때 개요번호를 자동 적용하는 것을 방지한다."""
+        ns_h = "http://www.hancom.co.kr/hwpml/2011/head"
+        for header in doc.headers:
+            elem = header.element
+            # 1) 모든 paraPr의 heading을 NONE으로
+            for heading in elem.findall(f".//{{{ns_h}}}heading"):
+                if heading.get("type") == "OUTLINE":
+                    heading.set("type", "NONE")
+                    heading.set("level", "0")
+            # 2) numbering의 paraHead 제거 (개요번호 형식 정의 삭제)
+            for numbering in elem.findall(f".//{{{ns_h}}}numbering"):
+                for ph in numbering.findall(f"{{{ns_h}}}paraHead"):
+                    numbering.remove(ph)
+            header.mark_dirty()
 
     @staticmethod
     def _set_lang_attrs(node, value: str) -> None:
@@ -915,7 +943,8 @@ class HwpxBuilder:
 
     def _style_with_hanging_by_level(self, base_style: CharStyle, level: int, text: str = "") -> CharStyle:
         style = CharStyle(**base_style.model_dump())
-        if not bool(self._level_indent_value(level, "apply_hanging_indent")):
+        # 내어쓰기(hanging indent)는 paragraph 모드에서만 적용 — space 모드에서는 공백 문자가 들여쓰기를 담당
+        if self._indent_mode() != "paragraph" or not bool(self._level_indent_value(level, "apply_hanging_indent")):
             style.first_line_indent = 0
             return style
 
@@ -978,8 +1007,8 @@ class HwpxBuilder:
             case Paragraph(): self._process_paragraph(node)
             case CodeBlock(): self._process_code_block(node)
             case BlockQuote(): self._process_blockquote(node)
-            case OrderedList(): self._process_ordered_list(node)
-            case UnorderedList(): self._process_unordered_list(node)
+            case OrderedList(): self._process_ordered_list_routed(node)
+            case UnorderedList(): self._process_unordered_list_routed(node)
             case Table(): self._process_table(node)
             case Image(): self._process_image(node)
             case HorizontalRule(): self._process_hr()
@@ -987,113 +1016,136 @@ class HwpxBuilder:
                 for child in node.children: self._process_node(child)
 
     def _process_heading(self, node: Heading) -> None:
-        level = node.level
-        # 본문 위계로 처리해야 하는 레벨이면 별도 처리
-        if self._is_body_level(level):
-            self._process_heading_as_body(node)
-            return
+        """Heading 처리 — 방안B: effective_level 통합 상태로 관리.
 
-        raw_text = self._extract_text(node).strip()
-        self._heading_level = max(0, level)
-        indent_spaces = self._indent_spaces(max(0, self._heading_level - 1))
-        base_style = getattr(self.config.style, f"heading{level}", self.config.style.body)
-        numbering_mode = self._numbering_mode()
-        # NumberingLevel 간격 우선 적용 (기본값이 아닌 경우)
+        • H{n}이 body_start 미만: 실제 heading → effective_level = n
+        • H{n}이 body_start 이상: 본문 위계 → effective_level = effective_heading_base + (n - body_start + 1)
+        카운터: effective_level 변경 시 더 깊은 레벨 리셋, 같은 레벨 증가.
+        """
+        level = node.level
+        body_start = self.config.numbering.body_level_start
         _MM_TO_PT = 2.835
-        _DEFAULT_SPACE_BEFORE = 0.0
-        _DEFAULT_SPACE_AFTER = 4.0
-        _level_idx = min(level, len(self.config.numbering.levels)) - 1
-        if 0 <= _level_idx < len(self.config.numbering.levels):
-            _num_lv = self.config.numbering.levels[_level_idx]
-            if _num_lv.space_before_mm != _DEFAULT_SPACE_BEFORE or _num_lv.space_after_mm != _DEFAULT_SPACE_AFTER:
-                base_style = CharStyle(**base_style.model_dump())
-                base_style.space_before = _num_lv.space_before_mm * _MM_TO_PT
-                base_style.space_after = _num_lv.space_after_mm * _MM_TO_PT
-        if numbering_mode == "outline":
-            # HWP 개요 스타일 사용: prefix 없이 텍스트만, outline_style로 스타일 지정
-            raw_text_clean = self._strip_hierarchy_like_prefix(raw_text)
-            final_text = f"{indent_spaces}{raw_text_clean}" if raw_text_clean else raw_text_clean
-            outline_style_name = f"개요 {level}"
-            self._add_paragraph(final_text, base_style, outline_style=outline_style_name)
-            return
-        if numbering_mode == "auto":
-            text = self._strip_hierarchy_like_prefix(raw_text)
-            if self._use_business_hierarchy_prefixes():
-                prefix = self._business_heading_prefix(level)
-                if prefix:
-                    separator = self._numbering_text_separator(base_style, level)
-                    text = f"{prefix}{separator}{text}" if text else prefix
-            else:
-                # Update per-level counter; reset deeper levels when a shallower heading appears.
-                self._heading_counters[level] = self._heading_counters.get(level, 0) + 1
-                for deeper in [l for l in list(self._heading_counters) if l > level]:
-                    del self._heading_counters[deeper]
-                level_idx = min(level, len(self.config.numbering.levels)) - 1
-                if level_idx >= 0:
-                    num_level = self.config.numbering.levels[level_idx]
-                    prefix = format_number(self._heading_counters[level], num_level.format)
-                    separator = self._numbering_text_separator(base_style, level)
-                    text = f"{prefix}{separator}{text}"
-        else:
-            text = raw_text
-        final_text = f"{indent_spaces}{text}" if text else text
-        toc = self.config.toc
-        outline_level = node.level if (toc.enabled and node.level <= toc.max_depth) else None
-        self._add_paragraph(
-            final_text,
-            base_style,
-            outline_level=outline_level,
-        )
-
-    def _process_heading_as_body(self, node: Heading) -> None:
-        """제목 레벨을 본문 위계로 처리 (use_as_body=True 레벨 이하)."""
-        level = node.level
-        level_idx = min(level, len(self.config.numbering.levels)) - 1
-        num_level = self.config.numbering.levels[level_idx]
         numbering_mode = self._numbering_mode()
-
+        use_para_indent = self._indent_mode() == "paragraph"
         raw_text = self._extract_text(node).strip()
 
-        # _heading_level 기준으로 들여쓰기 계산
-        body_start = self.config.numbering.body_level_start or level
-        indent_level = self._heading_level + (level - body_start)
-        indent_spaces = self._indent_spaces(indent_level + 1)
+        is_body_heading = body_start is not None and level >= body_start
 
-        if numbering_mode in {"auto", "outline"}:
-            text = self._strip_hierarchy_like_prefix(raw_text)
-            if self._use_business_hierarchy_prefixes():
-                prefix = self._business_heading_prefix(level)
-                separator = self._numbering_text_separator(self.config.style.body, level)
-                final_text = f"{indent_spaces}{prefix}{separator}{text}" if prefix else f"{indent_spaces}{text}"
+        if not is_body_heading:
+            # ── 실제 heading 처리 ──────────────────────────────────────────
+            eff = level
+            self._effective_level = eff
+            self._effective_heading_base = eff
+            # 더 깊은 카운터 리셋
+            for k in [k for k in self._counters if k > eff]:
+                del self._counters[k]
+
+            base_style = CharStyle(
+                **getattr(self.config.style, f"heading{level}", self.config.style.body).model_dump()
+            )
+            level_idx = min(eff, len(self.config.numbering.levels)) - 1
+            if 0 <= level_idx < len(self.config.numbering.levels):
+                num_lv = self.config.numbering.levels[level_idx]
+                base_style.space_before = num_lv.space_before_mm * _MM_TO_PT
+                base_style.space_after = num_lv.space_after_mm * _MM_TO_PT
             else:
-                self._heading_counters[level] = self._heading_counters.get(level, 0) + 1
-                for deeper in [l for l in list(self._heading_counters) if l > level]:
-                    del self._heading_counters[deeper]
-                prefix = format_number(self._heading_counters[level], num_level.format)
-                separator = self._numbering_text_separator(self.config.style.body, level)
-                final_text = f"{indent_spaces}{prefix}{separator}{text}"
+                num_lv = None
+
+            if use_para_indent:
+                base_style.left_indent = self._indent_mm(eff - 1)
+            else:
+                base_style.left_indent = 0.0
+
+            indent_spaces = "" if use_para_indent else self._indent_spaces_for(eff - 1)
+
+            if numbering_mode == "outline":
+                raw_text_clean = self._strip_hierarchy_like_prefix(raw_text)
+                self._add_paragraph(raw_text_clean, base_style, outline_style=f"개요 {level}")
+                return
+
+            if numbering_mode == "auto":
+                text = self._strip_hierarchy_like_prefix(raw_text)
+                if self._use_business_hierarchy_prefixes():
+                    prefix = self._business_heading_prefix(level)
+                    if prefix:
+                        sep = self._numbering_text_separator(base_style, eff)
+                        text = f"{indent_spaces}{prefix}{sep}{text}" if text else f"{indent_spaces}{prefix}"
+                    else:
+                        text = f"{indent_spaces}{text}"
+                else:
+                    self._counters[eff] = self._counters.get(eff, 0) + 1
+                    if num_lv is not None:
+                        prefix = format_number(self._counters[eff], num_lv.format)
+                        sep = self._numbering_text_separator(base_style, eff)
+                        text = f"{indent_spaces}{prefix}{sep}{text}"
+                    else:
+                        text = f"{indent_spaces}{text}"
+            else:
+                text = f"{indent_spaces}{raw_text}"
+
+            toc = self.config.toc
+            outline_level = level if (toc.enabled and level <= toc.max_depth) else None
+            self._add_paragraph(text, base_style, outline_level=outline_level)
+
         else:
-            final_text = f"{indent_spaces}{raw_text}"
+            # ── 본문 위계 heading 처리 ─────────────────────────────────────
+            eff = self._effective_heading_base + (level - body_start + 1)
+            self._effective_level = eff
+            # 더 깊은 카운터 리셋
+            for k in [k for k in self._counters if k > eff]:
+                del self._counters[k]
 
-        # 해당 레벨의 간격 적용 (mm → pt: 1mm ≈ 2.835pt)
-        MM_TO_PT = 2.835
-        style = CharStyle(**self.config.style.body.model_dump())
-        style.space_before = num_level.space_before_mm * MM_TO_PT
-        style.space_after = num_level.space_after_mm * MM_TO_PT
+            level_idx = min(eff, len(self.config.numbering.levels)) - 1
+            if 0 <= level_idx < len(self.config.numbering.levels):
+                num_lv = self.config.numbering.levels[level_idx]
+            else:
+                num_lv = self.config.numbering.levels[-1] if self.config.numbering.levels else None
 
-        self._add_paragraph(final_text, style)
+            body_style = self._body_style_for_eff(eff)
+            if num_lv is not None:
+                body_style.space_before = num_lv.space_before_mm * _MM_TO_PT
+                body_style.space_after = num_lv.space_after_mm * _MM_TO_PT
+
+            indent_spaces = "" if use_para_indent else self._indent_spaces_for(eff - 1)
+
+            if numbering_mode == "auto":
+                text = self._strip_hierarchy_like_prefix(raw_text)
+                if self._use_business_hierarchy_prefixes():
+                    prefix = self._business_heading_prefix(level)
+                    sep = self._numbering_text_separator(body_style, eff)
+                    final_text = f"{indent_spaces}{prefix}{sep}{text}" if prefix else f"{indent_spaces}{text}"
+                else:
+                    self._counters[eff] = self._counters.get(eff, 0) + 1
+                    if num_lv is not None:
+                        prefix = format_number(self._counters[eff], num_lv.format)
+                        sep = self._numbering_text_separator(body_style, eff)
+                        final_text = f"{indent_spaces}{prefix}{sep}{text}"
+                    else:
+                        final_text = f"{indent_spaces}{text}"
+            elif numbering_mode == "outline":
+                text = self._strip_hierarchy_like_prefix(raw_text)
+                final_text = f"{indent_spaces}{text}"
+            else:
+                final_text = f"{indent_spaces}{raw_text}"
+
+            if use_para_indent:
+                body_style.left_indent = self._indent_mm(eff - 1)
+
+            self._add_paragraph(final_text, body_style)
 
     def _process_paragraph(self, node: Paragraph) -> None:
-        indent_spaces = self._indent_spaces(self._heading_level)
+        use_para_indent = self._indent_mode() == "paragraph"
+        if use_para_indent:
+            indent_spaces = ""
+        else:
+            indent_spaces = self._indent_spaces(self._heading_level)
         base_style = self.config.style.body
 
-        # 이미지가 섞여 있을 수 있으므로 구간별로 분리 처리
         pending_nodes: list[AstNode] = []
 
         def flush_nodes() -> None:
             if not pending_nodes:
                 return
-            # 전체 runs 수집
             all_runs: list[tuple[str, bool, bool]] = []
             for n in pending_nodes:
                 self._collect_runs(n, False, False, all_runs)
@@ -1103,6 +1155,8 @@ class HwpxBuilder:
                 return
             final_text = f"{indent_spaces}{text}"
             style = self._style_with_hanging_by_level(base_style, self._heading_level, final_text)
+            if use_para_indent:
+                style.left_indent = self._list_left_indent_mm(self._heading_level)
             runs_dicts: list[dict] = []
             if indent_spaces:
                 runs_dicts.append({"text": indent_spaces, "bold": False, "italic": False})
@@ -1138,39 +1192,89 @@ class HwpxBuilder:
         style = self._style_with_hanging_by_level(self.config.style.blockquote, self._heading_level, final_text)
         self._add_paragraph(final_text, style)
 
+    def _get_list_type(self) -> str:
+        """현재 depth의 NumberingLevel.list_type 반환 (auto/ol/ul)."""
+        level_idx = min(self._list_depth + 1, len(self.config.numbering.levels)) - 1
+        return self.config.numbering.levels[level_idx].list_type
+
+    def _process_ordered_list_routed(self, node: OrderedList) -> None:
+        """list_type에 따라 OL을 OL 또는 UL 경로로 강제 라우팅."""
+        self._list_depth += 1
+        list_type = self._get_list_type()
+        self._list_depth -= 1
+        if list_type == "ul":
+            # OL 소스를 UL로 강제 — UnorderedList처럼 처리
+            fake_ul = UnorderedList(children=node.children)
+            self._process_unordered_list(fake_ul)
+        else:
+            self._process_ordered_list(node)
+
+    def _process_unordered_list_routed(self, node: UnorderedList) -> None:
+        """list_type에 따라 UL을 UL 또는 OL 경로로 강제 라우팅."""
+        self._list_depth += 1
+        list_type = self._get_list_type()
+        self._list_depth -= 1
+        if list_type == "ol":
+            # UL 소스를 OL로 강제 — OrderedList처럼 처리
+            fake_ol = OrderedList(start=1, marker=".", children=node.children)
+            self._process_ordered_list(fake_ol)
+        else:
+            self._process_unordered_list(node)
+
     def _process_ordered_list(self, node: OrderedList) -> None:
         self._list_depth += 1
         level_idx = min(self._list_depth, len(self.config.numbering.levels)) - 1
         num_level = self.config.numbering.levels[level_idx]
         numbering_mode = self._numbering_mode()
+        use_para_indent = self._indent_mode() == "paragraph"
+        body_style = self._body_style_for_depth(self._list_depth)
+        _MM_TO_PT = 2.835
+        body_style.space_before = num_level.space_before_mm * _MM_TO_PT
+        body_style.space_after = num_level.space_after_mm * _MM_TO_PT
         for i, child in enumerate(node.children, start=node.start):
             if isinstance(child, ListItem):
-                # Ensure list items are always one hierarchy level deeper than
-                # the current paragraph under the same heading.
                 indent_level = self._heading_level + self._list_depth
-                indent_spaces = self._indent_spaces(indent_level)
-                # 일단 plain text로 body 추출 (prefix 판단용)
+                if use_para_indent:
+                    indent_spaces = ""
+                else:
+                    indent_spaces = self._indent_spaces(indent_level)
                 plain_text = self._extract_list_item_text(child)
                 if plain_text:
-                    if self._has_number_like_prefix(plain_text):
+                    if numbering_mode == "auto":
+                        clean_text = self._strip_hierarchy_like_prefix(plain_text)
+                        number_prefix = format_number(i, num_level.format)
+                        separator = self._numbering_text_separator(body_style, indent_level)
+                        prefix_str = f"{indent_spaces}{number_prefix}{separator}"
+                        full_text = f"{prefix_str}{clean_text}"
+                    elif self._has_number_like_prefix(plain_text):
                         prefix_str = indent_spaces
                         full_text = f"{indent_spaces}{plain_text}"
                     else:
-                        if numbering_mode == "auto":
-                            number_prefix = format_number(i, num_level.format)
-                        else:
-                            sep = node.marker  # "." or ")"
-                            number_prefix = f"{i}{sep}"
-                        separator = self._numbering_text_separator(self.config.style.body, indent_level)
+                        sep = node.marker
+                        number_prefix = f"{i}{sep}"
+                        separator = self._numbering_text_separator(body_style, indent_level)
                         prefix_str = f"{indent_spaces}{number_prefix}{separator}"
                         full_text = f"{prefix_str}{plain_text}"
                     style = self._style_with_hanging_by_level(
-                        self.config.style.body,
+                        body_style,
                         indent_level,
                         full_text,
                     )
-                    # runs 추출
-                    _, runs_dicts = self._extract_list_item_runs(child, prefix=prefix_str)
+                    if use_para_indent:
+                        style.left_indent = self._list_left_indent_mm(indent_level)
+                    _, raw_runs = self._extract_list_item_runs(child, prefix=prefix_str)
+                    if numbering_mode == "auto":
+                        orig_prefix = plain_text[: len(plain_text) - len(plain_text.lstrip())] + (
+                            _NUMBER_LIKE_PREFIX_PATTERN.match(plain_text.lstrip()).group(0)
+                            if _NUMBER_LIKE_PREFIX_PATTERN.match(plain_text.lstrip())
+                            else ""
+                        )
+                        body_runs_only = self._strip_inline_sym_from_runs(
+                            [r for r in raw_runs if r["text"] != prefix_str], orig_prefix
+                        )
+                        runs_dicts = [{"text": prefix_str, "bold": False, "italic": False}] + body_runs_only
+                    else:
+                        runs_dicts = raw_runs
                     if self._runs_are_plain([(r["text"], r["bold"], r["italic"]) for r in runs_dicts]):
                         runs_dicts = []
                     self._add_paragraph(full_text, style, runs=runs_dicts if runs_dicts else None)
@@ -1182,14 +1286,22 @@ class HwpxBuilder:
     def _process_unordered_list(self, node: UnorderedList) -> None:
         self._list_depth += 1
         numbering_mode = self._numbering_mode()
+        use_para_indent = self._indent_mode() == "paragraph"
+        body_style = self._body_style_for_depth(self._list_depth)
+        _ul_level_idx = min(self._list_depth, len(self.config.numbering.levels)) - 1
+        _ul_num_level = self.config.numbering.levels[_ul_level_idx]
+        _MM_TO_PT = 2.835
+        body_style.space_before = _ul_num_level.space_before_mm * _MM_TO_PT
+        body_style.space_after = _ul_num_level.space_after_mm * _MM_TO_PT
         for child in node.children:
             if isinstance(child, ListItem):
                 plain_text = self._extract_list_item_text(child)
                 indent_level = self._heading_level + self._list_depth
-                indent_spaces = self._indent_spaces(indent_level)
+                if use_para_indent:
+                    indent_spaces = ""
+                else:
+                    indent_spaces = self._indent_spaces(indent_level)
                 if plain_text:
-                    # (방안 C) auto 모드에서 텍스트 내 행정 기호 감지
-                    # → 기호 제거 후 해당 기호 위계를 prefix로 사용
                     inline_sym_match = (
                         _INLINE_ADMIN_SYMBOL_RE.match(plain_text)
                         if numbering_mode == "auto"
@@ -1201,37 +1313,43 @@ class HwpxBuilder:
                         effective_depth = self._list_depth + (sym_rank - 2)
                         effective_depth = max(1, effective_depth)
                         indent_level = self._heading_level + effective_depth
-                        indent_spaces = self._indent_spaces(indent_level)
+                        if use_para_indent:
+                            indent_spaces = ""
+                        else:
+                            indent_spaces = self._indent_spaces(indent_level)
+                        effective_body_style = self._body_style_for_depth(effective_depth)
+                        effective_body_style.space_before = _ul_num_level.space_before_mm * _MM_TO_PT
+                        effective_body_style.space_after = _ul_num_level.space_after_mm * _MM_TO_PT
                         if self._use_business_hierarchy_prefixes():
                             bullet_prefix = self._business_unordered_list_prefix(effective_depth)
                         else:
                             bullet_prefix = sym
-                        separator = self._numbering_text_separator(self.config.style.body, indent_level)
+                        separator = self._numbering_text_separator(effective_body_style, indent_level)
                         prefix_str = f"{indent_spaces}{bullet_prefix}{separator}"
-                        # body에서 행정 기호 부분 제거한 runs 추출
                         _, body_runs = self._extract_list_item_runs(child)
-                        # plain text 기준으로 기호 제거
                         clean_text = _INLINE_ADMIN_SYMBOL_RE.sub("", plain_text, count=1).strip()
                         final_text = f"{prefix_str}{clean_text}"
-                        # runs: prefix(plain) + 기호 제거된 body runs
-                        # body_runs 첫 번째 run에서 기호 부분 제거
                         cleaned_runs = self._strip_inline_sym_from_runs(body_runs, inline_sym_match.group(0))
                         runs_dicts = [{"text": prefix_str, "bold": False, "italic": False}] + cleaned_runs
+                        style = self._style_with_hanging_by_level(effective_body_style, indent_level, final_text)
+                        if use_para_indent:
+                            style.left_indent = self._list_left_indent_mm(indent_level)
                     elif self._has_bullet_like_prefix(plain_text):
                         prefix_str = indent_spaces
                         final_text = f"{indent_spaces}{plain_text}"
                         _, runs_dicts = self._extract_list_item_runs(child, prefix=prefix_str)
+                        style = self._style_with_hanging_by_level(body_style, indent_level, final_text)
+                        if use_para_indent:
+                            style.left_indent = self._list_left_indent_mm(indent_level)
                     else:
                         bullet_prefix = self._business_unordered_list_prefix(self._list_depth)
-                        separator = self._numbering_text_separator(self.config.style.body, indent_level)
+                        separator = self._numbering_text_separator(body_style, indent_level)
                         prefix_str = f"{indent_spaces}{bullet_prefix}{separator}"
                         final_text = f"{prefix_str}{plain_text}"
                         _, runs_dicts = self._extract_list_item_runs(child, prefix=prefix_str)
-                    style = self._style_with_hanging_by_level(
-                        self.config.style.body,
-                        indent_level,
-                        final_text,
-                    )
+                        style = self._style_with_hanging_by_level(body_style, indent_level, final_text)
+                        if use_para_indent:
+                            style.left_indent = self._list_left_indent_mm(indent_level)
                     if self._runs_are_plain([(r["text"], r["bold"], r["italic"]) for r in runs_dicts]):
                         runs_dicts = []
                     self._add_paragraph(final_text, style, runs=runs_dicts if runs_dicts else None)
@@ -1306,6 +1424,16 @@ class HwpxBuilder:
         mode = getattr(self.config.numbering, "mode", "preserve")
         return mode if mode in {"preserve", "auto", "outline"} else "preserve"
 
+    def _body_style_for_depth(self, list_depth: int) -> CharStyle:
+        """리스트 깊이(1-based)에 맞는 본문 CharStyle 복사본 반환.
+        depth 1 → body, depth 2 → body2, depth 3 → body3, depth 4+ → body4
+        원본 config.style 오염을 막기 위해 복사본을 반환한다.
+        """
+        mapping = {1: "body", 2: "body2", 3: "body3", 4: "body4"}
+        attr = mapping.get(list_depth, "body4")
+        src = getattr(self.config.style, attr, self.config.style.body)
+        return CharStyle(**src.model_dump())
+
     def _find_outline_style_id(self, doc, style_name: str) -> Optional[str]:
         """HWP 내장 개요 스타일의 ID를 찾아 반환. 없으면 None."""
         try:
@@ -1339,9 +1467,7 @@ class HwpxBuilder:
         return heading_level >= body_start
 
     def _use_business_hierarchy_prefixes(self) -> bool:
-        if bool(self.config.numbering.use_business_symbols):
-            return True
-        return bool(getattr(self.config.numbering.indent, "apply_hanging_indent", False))
+        return bool(self.config.numbering.use_business_symbols)
 
     @staticmethod
     def _business_heading_prefix(level: int) -> str:
@@ -1451,6 +1577,25 @@ class HwpxBuilder:
             unit = max(0, int(self._level_indent_value(lv, "per_level_spaces")))
             result += " " * unit
         return result
+
+    _SPACES_TO_MM = 3.0  # 1칸(per_level_spaces) → mm 환산 기준
+
+    def _indent_mode(self) -> str:
+        return getattr(self.config.numbering, "indent_mode", "space")
+
+    def _heading_left_indent_mm(self, level: int) -> float:
+        """heading level에 해당하는 left_indent(mm). per_level_spaces 누적 → mm 환산."""
+        total_spaces = 0
+        for lv in range(1, max(0, level) + 1):
+            total_spaces += max(0, int(self._level_indent_value(lv, "per_level_spaces")))
+        return total_spaces * self._SPACES_TO_MM
+
+    def _list_left_indent_mm(self, indent_level: int) -> float:
+        """indent_level 단계의 left_indent(mm). per_level_spaces 누적 → mm 환산."""
+        total_spaces = 0
+        for lv in range(1, max(0, indent_level) + 1):
+            total_spaces += max(0, int(self._level_indent_value(lv, "per_level_spaces")))
+        return total_spaces * self._SPACES_TO_MM
 
     def _numbering_text_separator(self, style: CharStyle, level: int = 1) -> str:
         """Return visible space(s) between list-number prefix and content text."""

@@ -35,7 +35,10 @@ HIERARCHY_STYLE_FIELDS: list[tuple[str, str]] = [
     ("heading4", "제목 4"),
     ("heading5", "제목 5"),
     ("heading6", "제목 6"),
-    ("body", "본문"),
+    ("body", "본문 1"),
+    ("body2", "본문 2"),
+    ("body3", "본문 3"),
+    ("body4", "본문 4"),
 ]
 TABLE_STYLE_FIELDS: list[tuple[str, str]] = [
     ("table_header", "표 헤더"),
@@ -387,7 +390,7 @@ def _clear_all_widget_states() -> None:
     _clear_numbering_widget_states()
 
 
-def _render_char_style_editor(style: CharStyle, key_prefix: str, title: str, show_spacing: bool = True) -> None:
+def _render_char_style_editor(style: CharStyle, key_prefix: str, title: str, show_spacing: bool = True, show_indent: bool = True) -> None:
     st.markdown(f"### {title}")
 
     st.markdown("#### 글자 속성")
@@ -432,7 +435,10 @@ def _render_char_style_editor(style: CharStyle, key_prefix: str, title: str, sho
     )
 
     st.markdown("#### 문단 속성")
-    col_line, col_align, col_indent, col_hanging = st.columns(4)
+    if show_indent:
+        col_line, col_align, col_indent, col_hanging = st.columns(4)
+    else:
+        col_line, col_align = st.columns(2)
 
     key_line_spacing = f"{key_prefix}_line_spacing"
     _set_widget_state(key_line_spacing, int(style.line_spacing))
@@ -450,17 +456,18 @@ def _render_char_style_editor(style: CharStyle, key_prefix: str, title: str, sho
     )
     style.align = ALIGN_VALUE_BY_LABEL[selected_align_label]
 
-    key_left_indent = f"{key_prefix}_left_indent"
-    _set_widget_state(key_left_indent, float(style.left_indent))
-    style.left_indent = float(
-        col_indent.number_input("왼쪽 들여쓰기 (mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_left_indent)
-    )
+    if show_indent:
+        key_left_indent = f"{key_prefix}_left_indent"
+        _set_widget_state(key_left_indent, float(style.left_indent))
+        style.left_indent = float(
+            col_indent.number_input("왼쪽 들여쓰기 (mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_left_indent)
+        )
 
-    key_first_line_indent = f"{key_prefix}_first_line_indent"
-    _set_widget_state(key_first_line_indent, float(style.first_line_indent))
-    style.first_line_indent = float(
-        col_hanging.number_input("첫 줄 들여쓰기/내어쓰기 (mm)", min_value=-50.0, max_value=50.0, step=0.5, key=key_first_line_indent)
-    )
+        key_first_line_indent = f"{key_prefix}_first_line_indent"
+        _set_widget_state(key_first_line_indent, float(style.first_line_indent))
+        style.first_line_indent = float(
+            col_hanging.number_input("첫 줄 들여쓰기/내어쓰기 (mm)", min_value=-50.0, max_value=50.0, step=0.5, key=key_first_line_indent)
+        )
 
     if show_spacing:
         col_before, col_after, col_bg = st.columns(3)
@@ -1076,10 +1083,56 @@ def _ensure_numbering_levels(config: FullConfig, target_count: int) -> None:
         level.level = idx
 
 
+def _numbering_level_role(idx: int, level: "NumberingLevel", mode: str) -> str:
+    """레벨의 역할 문자열: 제목(H1~H6) 또는 목록(목록 1~4)."""
+    if mode == "outline":
+        return f"개요 {idx}"
+    if idx <= 6 and not level.use_as_body:
+        return f"제목 {idx} (H{idx})"
+    list_depth = idx - 6 if idx > 6 else 1
+    return f"본문 / 목록 {list_depth}"
+
+
+def _numbering_level_summary(idx: int, level: "NumberingLevel", mode: str) -> str:
+    """expander 헤더에 표시할 한줄 요약."""
+    role = _numbering_level_role(idx, level, mode)
+    type_tag = {"auto": "자동", "ol": "OL", "ul": "UL"}.get(level.list_type, "자동")
+    indent_mm = idx * level.per_level_spaces * 3.0
+    if mode == "outline":
+        return f"레벨 {idx}  ·  {role}  ·  들여쓰기 {indent_mm:.0f}mm"
+    preview_start = max(1, int(level.start))
+    ol_ex = format_number(preview_start, level.format)
+    ul_ex = level.bullet_symbol or "-"
+    return f"레벨 {idx}  ·  {role}  ·  [{type_tag}]  OL: {ol_ex}  /  UL: {ul_ex}  ·  들여쓰기 {indent_mm:.0f}mm"
+
+
+def _render_numbering_overview(levels: list, mode: str) -> None:
+    """레벨 전체 요약 테이블을 마크다운으로 렌더링."""
+    _SPACES_TO_MM = 3.0
+    rows = []
+    cumulative_mm = 0.0
+    for idx, lv in enumerate(levels, start=1):
+        cumulative_mm += lv.per_level_spaces * _SPACES_TO_MM
+        role = _numbering_level_role(idx, lv, mode)
+        if mode == "outline":
+            fmt_str = f"개요 {idx}"
+        elif mode == "preserve":
+            fmt_str = "(원본 유지)"
+        else:
+            preview = format_number(max(1, int(lv.start)), lv.format)
+            fmt_str = f"{preview} … ({NUMBERING_FORMAT_LABELS.get(lv.format, lv.format)})"
+        ul_sym = lv.bullet_symbol or "-"
+        indent_str = f"{cumulative_mm:.0f}mm"
+        rows.append(f"| {idx} | {role} | {fmt_str} | {ul_sym} | {indent_str} |")
+    header = "| 레벨 | 역할 | OL 번호형식 | UL 기호 | 누적 들여쓰기 |"
+    sep    = "|------|------|-------------|---------|--------------|"
+    st.markdown("\n".join([header, sep] + rows))
+
+
 def _render_numbering_tab(config: FullConfig, loader: ConfigLoader) -> None:
     st.subheader("넘버링")
-    st.caption("넘버링 형식과 레벨별 들여쓰기/내어쓰기 규칙을 프리셋과 함께 조정합니다.")
 
+    # ── 프리셋 관리 ──────────────────────────────────────────────────────
     presets = loader.list_numbering_presets() or ["official", "academic"]
     numbering_selector_key = "numbering_preset_selector"
     _apply_pending_widget_state_sync(numbering_selector_key)
@@ -1089,199 +1142,336 @@ def _render_numbering_tab(config: FullConfig, loader: ConfigLoader) -> None:
         st.session_state.get("preset_numbering", presets[0]),
     )
 
-    col_preset, col_name = st.columns([3, 2])
-    preset_name = col_preset.selectbox("넘버링 프리셋", presets, key=numbering_selector_key)
-    key_numbering_save_name = "numbering_save_name"
-    _sync_save_name_with_selected_preset(
-        tracker_key="numbering_selected_tracker",
-        selected_preset=preset_name,
-        save_name_key=key_numbering_save_name,
-    )
-    numbering_save_name = col_name.text_input("저장 이름", key=key_numbering_save_name, placeholder="numbering_name")
+    with st.expander("프리셋 관리", expanded=False):
+        col_preset, col_name = st.columns([3, 2])
+        preset_name = col_preset.selectbox("넘버링 프리셋", presets, key=numbering_selector_key)
+        key_numbering_save_name = "numbering_save_name"
+        _sync_save_name_with_selected_preset(
+            tracker_key="numbering_selected_tracker",
+            selected_preset=preset_name,
+            save_name_key=key_numbering_save_name,
+        )
+        numbering_save_name = col_name.text_input("저장 이름", key=key_numbering_save_name, placeholder="numbering_name")
 
-    col_load, col_save, col_delete, col_confirm = st.columns([1, 1, 1, 2])
-    if col_load.button("불러오기", key="numbering_load_btn", use_container_width=True):
-        try:
-            config.numbering = loader.load_numbering_preset(preset_name)
-            _queue_sidebar_selection_sync("preset_numbering", preset_name)
-            _queue_widget_state_sync(numbering_selector_key, preset_name)
-            st.session_state.config = config
-            _clear_numbering_widget_states()
-            st.success(f"'{preset_name}' 넘버링 프리셋을 적용했습니다.")
-            st.rerun()
-        except Exception as exc:
-            st.error(f"넘버링 프리셋 로드 실패: {exc}")
-
-    if col_save.button("저장", key="numbering_save_btn", use_container_width=True):
-        raw_name = numbering_save_name.strip() or preset_name
-        try:
-            saved_name = loader.save_numbering_preset(raw_name, config.numbering)
-            _queue_sidebar_selection_sync("preset_numbering", saved_name)
-            _queue_widget_state_sync(numbering_selector_key, saved_name)
-            st.success(f"'{saved_name}' 넘버링 프리셋을 저장했습니다.")
-            st.rerun()
-        except Exception as exc:
-            st.error(f"넘버링 프리셋 저장 실패: {exc}")
-
-    delete_confirm = col_confirm.checkbox("삭제 확인", key="numbering_delete_confirm")
-    if col_delete.button("삭제", key="numbering_delete_btn", use_container_width=True):
-        if not delete_confirm:
-            st.warning("삭제 확인을 체크한 뒤 다시 눌러주세요.")
-        else:
+        col_load, col_save, col_delete, col_confirm = st.columns([1, 1, 1, 2])
+        if col_load.button("불러오기", key="numbering_load_btn", use_container_width=True):
             try:
-                loader.delete_numbering_preset(preset_name)
-                remaining = loader.list_numbering_presets() or ["official", "academic"]
-                fallback = remaining[0]
-                _queue_sidebar_selection_sync("preset_numbering", fallback)
-                _queue_widget_state_sync(numbering_selector_key, fallback)
-                st.success(f"'{preset_name}' 넘버링 프리셋을 삭제했습니다.")
+                config.numbering = loader.load_numbering_preset(preset_name)
+                _queue_sidebar_selection_sync("preset_numbering", preset_name)
+                _queue_widget_state_sync(numbering_selector_key, preset_name)
+                st.session_state.config = config
+                _clear_numbering_widget_states()
+                st.success(f"'{preset_name}' 넘버링 프리셋을 적용했습니다.")
                 st.rerun()
             except Exception as exc:
-                st.error(f"넘버링 프리셋 삭제 실패: {exc}")
+                st.error(f"넘버링 프리셋 로드 실패: {exc}")
 
-    st.markdown("### 제목 차례 (목차)")
-    col_toc_en, col_toc_depth = st.columns(2)
+        if col_save.button("저장", key="numbering_save_btn", use_container_width=True):
+            raw_name = numbering_save_name.strip() or preset_name
+            try:
+                saved_name = loader.save_numbering_preset(raw_name, config.numbering)
+                _queue_sidebar_selection_sync("preset_numbering", saved_name)
+                _queue_widget_state_sync(numbering_selector_key, saved_name)
+                st.success(f"'{saved_name}' 넘버링 프리셋을 저장했습니다.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"넘버링 프리셋 저장 실패: {exc}")
 
-    key_toc_enabled = "numbering_toc_enabled"
-    _set_widget_state(key_toc_enabled, bool(config.toc.enabled))
-    config.toc.enabled = col_toc_en.checkbox(
-        "제목 차례 사용",
-        key=key_toc_enabled,
-        help="제목(Heading)에 개요 수준을 부여하여 HWP 목차 자동 수집 대상으로 만듭니다.",
-    )
+        delete_confirm = col_confirm.checkbox("삭제 확인", key="numbering_delete_confirm")
+        if col_delete.button("삭제", key="numbering_delete_btn", use_container_width=True):
+            if not delete_confirm:
+                st.warning("삭제 확인을 체크한 뒤 다시 눌러주세요.")
+            else:
+                try:
+                    loader.delete_numbering_preset(preset_name)
+                    remaining = loader.list_numbering_presets() or ["official", "academic"]
+                    fallback = remaining[0]
+                    _queue_sidebar_selection_sync("preset_numbering", fallback)
+                    _queue_widget_state_sync(numbering_selector_key, fallback)
+                    st.success(f"'{preset_name}' 넘버링 프리셋을 삭제했습니다.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"넘버링 프리셋 삭제 실패: {exc}")
 
-    if config.toc.enabled:
-        key_toc_depth = "numbering_toc_max_depth"
-        _set_widget_state(key_toc_depth, int(config.toc.max_depth))
-        config.toc.max_depth = col_toc_depth.number_input(
-            "최대 깊이",
-            min_value=1, max_value=6, step=1,
-            key=key_toc_depth,
-            help="목차에 포함할 제목 최대 수준 (1=H1만, 3=H1~H3)",
-        )
+    st.divider()
 
+    # ── 넘버링 적용 방식 ─────────────────────────────────────────────────
     st.markdown("### 넘버링 적용 방식")
-    current_mode_label = NUMBERING_MODE_VALUE_TO_LABEL.get(config.numbering.mode, "기존 문서 넘버링 유지")
+    MODE_DESCRIPTIONS = {
+        "preserve": ("번호 유지", "마크다운 원본 번호를 그대로 유지합니다. 번호가 없으면 번호 없이 출력됩니다."),
+        "auto":     ("자동 넘버링", "기존 번호를 제거하고 레벨 설정의 형식으로 새 번호를 부여합니다."),
+        "outline":  ("HWP 개요 스타일", "기존 번호를 제거하고 HWP 내장 개요 스타일(개요 1~6)을 적용합니다. 번호는 HWP가 자동 부여합니다."),
+    }
+    mode_options = list(NUMBERING_MODE_LABEL_TO_VALUE.keys())
+    current_mode_label = NUMBERING_MODE_VALUE_TO_LABEL.get(config.numbering.mode, mode_options[0])
     key_numbering_mode = "numbering_mode"
     _set_widget_state(key_numbering_mode, current_mode_label)
-    selected_mode_label = st.selectbox(
-        "넘버링 처리",
-        list(NUMBERING_MODE_LABEL_TO_VALUE.keys()),
+
+    mode_cols = st.columns(3)
+    for col, (mode_val, (short_label, desc)) in zip(mode_cols, MODE_DESCRIPTIONS.items()):
+        is_active = config.numbering.mode == mode_val
+        border_color = "#E25C5C" if is_active else "#3A3A3A"
+        col.markdown(
+            f"<div style='border:2px solid {border_color};border-radius:8px;padding:10px 12px;min-height:90px;'>"
+            f"<b>{short_label}</b><br><small style='color:#aaa'>{desc}</small></div>",
+            unsafe_allow_html=True,
+        )
+
+    selected_mode_label = st.radio(
+        "모드 선택",
+        mode_options,
+        index=mode_options.index(current_mode_label),
         key=key_numbering_mode,
+        horizontal=True,
+        label_visibility="collapsed",
     )
     config.numbering.mode = NUMBERING_MODE_LABEL_TO_VALUE[selected_mode_label]
-    if config.numbering.mode == "preserve":
-        st.caption("제목/목록의 기존 번호를 유지합니다. (제목 자동 번호는 비활성화)")
-    elif config.numbering.mode == "outline":
-        st.caption("제목에 HWP 내장 개요 스타일(개요 1~7)을 적용합니다. prefix 번호는 HWP가 자동 부여합니다.")
+    numbering_mode = config.numbering.mode
+
+    # 행정문서 기호 — auto/preserve 모드에서만 유효
+    if numbering_mode != "outline":
+        key_business_symbols = "numbering_use_business_symbols"
+        _set_widget_state(key_business_symbols, bool(config.numbering.use_business_symbols))
+        config.numbering.use_business_symbols = st.checkbox(
+            "행정문서 기호 사용 (□ ㅇ - ·)",
+            key=key_business_symbols,
+            help="제목에 숫자 대신 행정문서 계층 기호(□ ㅇ - ·)를 붙입니다. 목록도 ○ - · 기호로 표시됩니다.",
+        )
     else:
-        st.caption("제목/목록에 자동 번호를 부여합니다. (제목 차례 표시/개요 번호 사용)")
+        config.numbering.use_business_symbols = False
 
-    key_business_symbols = "numbering_use_business_symbols"
-    _set_widget_state(key_business_symbols, bool(config.numbering.use_business_symbols))
-    config.numbering.use_business_symbols = st.checkbox(
-        "행정문서 기호 사용 (□ ㅇ - ·)",
-        key=key_business_symbols,
-        help="제목에 숫자 대신 행정문서 계층 기호(□ ㅇ - ·)를 붙입니다. 목록도 ○ - · 기호로 표시됩니다.",
+    st.divider()
+
+    # ── 목차 설정 ────────────────────────────────────────────────────────
+    with st.expander("목차 설정 (제목 차례)", expanded=False):
+        st.caption("제목에 개요 수준(outline level)을 부여합니다. HWP에서 목차를 직접 삽입하면 이 수준이 반영됩니다. 단, 변환 시 목차 페이지가 자동 생성되지는 않습니다.")
+        col_toc_en, col_toc_depth = st.columns(2)
+        key_toc_enabled = "numbering_toc_enabled"
+        _set_widget_state(key_toc_enabled, bool(config.toc.enabled))
+        config.toc.enabled = col_toc_en.checkbox(
+            "제목 차례 사용",
+            key=key_toc_enabled,
+            help="제목(Heading)에 개요 수준을 부여하여 HWP 목차 자동 수집 대상으로 만듭니다.",
+        )
+        if config.toc.enabled:
+            key_toc_depth = "numbering_toc_max_depth"
+            _set_widget_state(key_toc_depth, int(config.toc.max_depth))
+            config.toc.max_depth = col_toc_depth.number_input(
+                "최대 깊이",
+                min_value=1, max_value=6, step=1,
+                key=key_toc_depth,
+                help="목차에 포함할 제목 최대 수준 (1=H1만, 3=H1~H3)",
+            )
+
+    st.divider()
+
+    # ── 들여쓰기 방식 ────────────────────────────────────────────────────
+    st.markdown("### 들여쓰기 방식")
+    INDENT_MODE_OPTIONS = {
+        "space":     ("공백 문자",    "번호/기호 앞에 공백 문자를 삽입합니다. HWP에서 폰트 크기가 바뀌면 정렬이 틀어질 수 있습니다."),
+        "paragraph": ("단락 여백",   "단락 속성(leftMargin)으로 들여쓰기를 적용합니다. 폰트 크기와 무관하게 정확한 mm 기준으로 정렬됩니다."),
+    }
+    current_indent_mode = getattr(config.numbering, "indent_mode", "space")
+    indent_mode_cols = st.columns(2)
+    for col, (imode, (ilabel, idesc)) in zip(indent_mode_cols, INDENT_MODE_OPTIONS.items()):
+        is_active = current_indent_mode == imode
+        border_color = "#E25C5C" if is_active else "#3A3A3A"
+        col.markdown(
+            f"<div style='border:2px solid {border_color};border-radius:8px;padding:10px 12px;min-height:70px;'>"
+            f"<b>{ilabel}</b><br><small style='color:#aaa'>{idesc}</small></div>",
+            unsafe_allow_html=True,
+        )
+    key_indent_mode = "numbering_indent_mode"
+    _set_widget_state(key_indent_mode, current_indent_mode)
+    selected_indent_mode = st.radio(
+        "들여쓰기 방식 선택",
+        options=list(INDENT_MODE_OPTIONS.keys()),
+        format_func=lambda v: INDENT_MODE_OPTIONS[v][0],
+        key=key_indent_mode,
+        horizontal=True,
+        label_visibility="collapsed",
     )
+    config.numbering.indent_mode = selected_indent_mode
 
+    st.divider()
+
+    # ── 레벨별 설정 ──────────────────────────────────────────────────────
     st.markdown("### 레벨별 번호 형식 및 간격")
     key_level_count = "numbering_level_count"
     _set_widget_state(key_level_count, len(config.numbering.levels))
-    level_count = int(st.number_input("사용 레벨 수", min_value=1, max_value=10, step=1, key=key_level_count))
+
+    col_lc, col_overview_toggle = st.columns([2, 3])
+    level_count = int(col_lc.number_input("사용 레벨 수", min_value=1, max_value=10, step=1, key=key_level_count))
     _ensure_numbering_levels(config, level_count)
 
+    show_overview = col_overview_toggle.checkbox(
+        "전체 레벨 요약 보기",
+        value=False,
+        key="numbering_show_overview",
+        help="설정된 레벨 전체를 한 표로 요약합니다.",
+    )
+    if show_overview:
+        _render_numbering_overview(config.numbering.levels, numbering_mode)
+
     format_options = list(NUMBERING_FORMAT_LABELS.keys())
+    LIST_TYPE_LABELS = {
+        "auto": "자동 (소스 따름)",
+        "ol": "OL 강제",
+        "ul": "UL 강제",
+    }
+
     for idx, level in enumerate(config.numbering.levels, start=1):
-        with st.expander(f"레벨 {idx}", expanded=(idx <= 3)):
-            # ── 순서 목록 (OL) ──────────────────────────────────────
-            st.markdown("**순서 목록 (OL)**")
-            col_format, col_start = st.columns([3, 1])
-            key_format = f"numbering_level_{idx}_format"
-            if st.session_state.get(key_format) not in format_options:
-                st.session_state[key_format] = level.format
-            _set_widget_state(key_format, level.format)
-            level.format = col_format.selectbox(
-                "번호 형식",
-                format_options,
-                format_func=lambda value: NUMBERING_FORMAT_LABELS[value],
-                key=key_format,
+        expander_label = _numbering_level_summary(idx, level, numbering_mode)
+        is_body = level.use_as_body or idx > 6
+        with st.expander(expander_label, expanded=(idx <= 2)):
+
+            # ── 역할 표시 ────────────────────────────────────────────
+            role_label = _numbering_level_role(idx, level, numbering_mode)
+            role_color = "#5B8DD9" if not is_body else "#7DBB7D"
+            st.markdown(
+                f"<span style='background:{role_color};color:#fff;border-radius:4px;"
+                f"padding:2px 8px;font-size:0.82em;font-weight:600'>{role_label}</span>",
+                unsafe_allow_html=True,
             )
+            st.markdown("")
 
-            key_start = f"numbering_level_{idx}_start"
-            _set_widget_state(key_start, int(level.start))
-            level.start = int(
-                col_start.number_input("시작 번호", min_value=0, max_value=999, step=1, key=key_start)
-            )
-
-            preview_start = max(1, int(level.start))
-            example = ", ".join(format_number(preview_start + delta, level.format) for delta in range(3))
-            st.caption(f"미리보기: {example}")
-
-            # ── 비순서 목록 (UL) ─────────────────────────────────────
-            st.markdown("**비순서 목록 (UL)**")
-            key_bullet = f"numbering_level_{idx}_bullet_symbol"
-            _set_widget_state(key_bullet, str(level.bullet_symbol) or "-")
-            level.bullet_symbol = st.text_input(
-                "기호",
-                key=key_bullet,
-                max_chars=4,
-                help="이 레벨의 비순서 목록(-, ·, ◦, ▷ 등)에 사용할 기호입니다.",
-            ) or "-"
-            st.caption(f"미리보기: {level.bullet_symbol}  항목")
-
-            # ── 공통 옵션 ────────────────────────────────────────────
-            st.markdown("**공통 옵션**")
+            # ── 본문 전환 ────────────────────────────────────────────
             key_use_as_body = f"numbering_level_{idx}_use_as_body"
             _set_widget_state(key_use_as_body, bool(level.use_as_body))
             level.use_as_body = st.checkbox(
                 "본문 단계로 사용",
                 key=key_use_as_body,
-                help="이 레벨(및 하위)을 제목이 아닌 본문 위계로 처리합니다. 가장 상위 체크 레벨부터 본문으로 전환됩니다.",
+                help="이 레벨(및 하위)을 제목이 아닌 본문 위계로 처리합니다.",
             )
 
-            st.markdown("**간격 규칙**")
-            col_sb, col_sa, col_spaces, col_gap = st.columns(4)
+            if numbering_mode == "outline":
+                # outline 모드: 번호는 HWP가 결정 — 형식 설정 불필요, 들여쓰기만 편집
+                st.caption("HWP 개요 스타일 모드: 번호 형식은 HWP 내부 스타일이 결정합니다.")
+            else:
+                # ── OL / UL 설정 탭 ──────────────────────────────
+                inner_tabs = st.tabs(["순서 목록 (OL)", "비순서 목록 (UL)", "목록 유형 강제"])
+
+                with inner_tabs[0]:
+                    st.caption("`1.` `가.` `(1)` 등 번호가 있는 목록, 또는 제목(heading)에 적용됩니다.")
+                    col_format, col_start, col_preview = st.columns([3, 1, 2])
+                    key_format = f"numbering_level_{idx}_format"
+                    if st.session_state.get(key_format) not in format_options:
+                        st.session_state[key_format] = level.format
+                    _set_widget_state(key_format, level.format)
+                    level.format = col_format.selectbox(
+                        "번호 형식",
+                        format_options,
+                        format_func=lambda value: NUMBERING_FORMAT_LABELS[value],
+                        key=key_format,
+                    )
+                    key_start = f"numbering_level_{idx}_start"
+                    _set_widget_state(key_start, int(level.start))
+                    level.start = int(
+                        col_start.number_input("시작 번호", min_value=0, max_value=999, step=1, key=key_start)
+                    )
+                    preview_start = max(1, int(level.start))
+                    examples = "  →  ".join(
+                        format_number(preview_start + d, level.format) for d in range(4)
+                    )
+                    col_preview.markdown(f"**미리보기**\n\n`{examples}`")
+
+                with inner_tabs[1]:
+                    st.caption("`- item` `* item` 등 기호 목록일 때 사용할 기호를 지정합니다.")
+                    QUICK_BULLETS = ["-", "·", "•", "○", "ㅇ", "□", "▷", "→", "※"]
+                    key_bullet = f"numbering_level_{idx}_bullet_symbol"
+                    _set_widget_state(key_bullet, str(level.bullet_symbol) or "-")
+                    current_bullet = st.session_state.get(key_bullet, level.bullet_symbol or "-")
+
+                    col_quick, col_custom = st.columns([3, 2])
+                    quick_selected = col_quick.radio(
+                        "빠른 선택",
+                        QUICK_BULLETS,
+                        index=QUICK_BULLETS.index(current_bullet) if current_bullet in QUICK_BULLETS else 0,
+                        horizontal=True,
+                        key=f"numbering_level_{idx}_bullet_quick",
+                    )
+                    custom_val = col_custom.text_input(
+                        "직접 입력 (우선 적용)",
+                        key=key_bullet,
+                        max_chars=4,
+                        help="빠른 선택 기호 외의 기호를 직접 입력합니다. 입력 시 빠른 선택보다 우선합니다.",
+                    )
+                    level.bullet_symbol = (custom_val.strip() or quick_selected) or "-"
+                    st.caption(f"미리보기:  **{level.bullet_symbol}** 항목 텍스트")
+
+                with inner_tabs[2]:
+                    st.caption("마크다운 소스 형태와 무관하게 이 레벨을 OL 또는 UL로 고정합니다.")
+                    list_type_options = list(LIST_TYPE_LABELS.keys())
+                    key_list_type = f"numbering_level_{idx}_list_type"
+                    _set_widget_state(key_list_type, level.list_type)
+                    selected_list_type = st.radio(
+                        "목록 유형 강제",
+                        options=list_type_options,
+                        format_func=lambda v: LIST_TYPE_LABELS[v],
+                        key=key_list_type,
+                        horizontal=True,
+                        help="자동: md 파일 형태 그대로 / 강제: OL·UL 고정",
+                    )
+                    level.list_type = selected_list_type
+                    if selected_list_type != "auto":
+                        forced_label = "순서 목록(OL)" if selected_list_type == "ol" else "비순서 목록(UL)"
+                        st.info(f"이 레벨은 마크다운 소스와 무관하게 {forced_label}로 처리됩니다.")
+
+            # ── 간격 및 들여쓰기 ─────────────────────────────────────
+            st.markdown("**들여쓰기 · 간격**")
+            _SPACES_TO_MM = 3.0
+            col_spaces, col_gap, col_sb, col_sa = st.columns(4)
+
+            key_spaces = f"numbering_level_{idx}_per_level_spaces"
+            _set_widget_state(key_spaces, int(level.per_level_spaces))
+            level.per_level_spaces = int(
+                col_spaces.number_input("들여쓰기 (칸)", min_value=0, max_value=8, step=1, key=key_spaces,
+                                        help="1칸 = 3mm. 레벨 1부터 누적 적용됩니다.")
+            )
+            # 누적 들여쓰기 mm 환산 표시
+            cumul_mm = sum(
+                lv.per_level_spaces * _SPACES_TO_MM
+                for lv in config.numbering.levels[:idx]
+            )
+            col_spaces.caption(f"누적 {cumul_mm:.0f}mm")
+
+            key_gap = f"numbering_level_{idx}_content_gap_mm"
+            _set_widget_state(key_gap, float(level.content_gap_mm))
+            level.content_gap_mm = float(
+                col_gap.number_input("번호↔본문 간격 (mm)", min_value=0.0, max_value=10.0, step=0.5, key=key_gap,
+                                     help="번호/기호와 본문 텍스트 사이의 간격입니다.")
+            )
 
             key_space_before = f"numbering_level_{idx}_space_before"
             _set_widget_state(key_space_before, float(level.space_before_mm))
             level.space_before_mm = col_sb.number_input(
-                "단락 앞(mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_space_before
+                "단락 앞 (mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_space_before,
+                help="이 레벨 단락 위의 여백입니다."
             )
 
             key_space_after = f"numbering_level_{idx}_space_after"
             _set_widget_state(key_space_after, float(level.space_after_mm))
             level.space_after_mm = col_sa.number_input(
-                "단락 뒤(mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_space_after
-            )
-
-            key_spaces = f"numbering_level_{idx}_per_level_spaces"
-            _set_widget_state(key_spaces, int(level.per_level_spaces))
-            level.per_level_spaces = int(
-                col_spaces.number_input("들여쓰기(칸)", min_value=0, max_value=8, step=1, key=key_spaces)
-            )
-
-            key_gap = f"numbering_level_{idx}_content_gap_mm"
-            _set_widget_state(key_gap, float(level.content_gap_mm))
-            level.content_gap_mm = float(
-                col_gap.number_input("번호-본문 간격(mm)", min_value=0.0, max_value=10.0, step=0.5, key=key_gap)
+                "단락 뒤 (mm)", min_value=0.0, max_value=50.0, step=0.5, key=key_space_after,
+                help="이 레벨 단락 아래의 여백입니다."
             )
 
             key_hanging = f"numbering_level_{idx}_apply_hanging"
             _set_widget_state(key_hanging, bool(level.apply_hanging_indent))
             level.apply_hanging_indent = st.checkbox(
-                "자동 내어쓰기(Shift+Tab)",
+                "내어쓰기 적용 (번호/기호 폭 기준)",
                 key=key_hanging,
-                help="번호/기호 폭 기준으로 내어쓰기를 자동 적용합니다.",
+                help="번호/기호 너비만큼 본문 두 번째 줄 이후를 안으로 들여씁니다.",
             )
             if level.apply_hanging_indent:
                 key_step = f"numbering_level_{idx}_per_level_mm"
                 _set_widget_state(key_step, float(level.per_level_mm))
                 level.per_level_mm = float(
                     st.number_input(
-                        "내어쓰기 추가 보정(mm)",
+                        "내어쓰기 보정 (mm)",
                         min_value=0.0, max_value=30.0, step=0.5,
                         key=key_step,
+                        help="번호 폭 자동 계산 외에 추가로 보정할 mm입니다.",
                     )
                 )
 
@@ -1378,14 +1568,15 @@ def _render_style_tab(config: FullConfig, loader: ConfigLoader) -> None:
         for tab, (field_name, label) in zip(hierarchy_tabs, HIERARCHY_STYLE_FIELDS):
             with tab:
                 style = getattr(config.style, field_name)
-                _render_char_style_editor(style, f"hierarchy_{field_name}", label, show_spacing=False)
+                _render_char_style_editor(style, f"hierarchy_{field_name}", label, show_spacing=False, show_indent=False)
 
     with top_tabs[1]:
         other_tabs = st.tabs([label for _, label in OTHER_STYLE_FIELDS])
         for tab, (field_name, label) in zip(other_tabs, OTHER_STYLE_FIELDS):
             with tab:
                 style = getattr(config.style, field_name)
-                _render_char_style_editor(style, f"other_{field_name}", label)
+                show_sp = field_name != "code_inline"
+                _render_char_style_editor(style, f"other_{field_name}", label, show_spacing=show_sp, show_indent=show_sp)
 
     st.session_state.config = config
 
@@ -1402,7 +1593,7 @@ def _render_table_style_tab(config: FullConfig, loader: ConfigLoader) -> None:
         for tab, (field_name, label) in zip(text_tabs, TABLE_STYLE_FIELDS):
             with tab:
                 style = getattr(config.style, field_name)
-                _render_char_style_editor(style, f"table_text_{field_name}", label)
+                _render_char_style_editor(style, f"table_text_{field_name}", label, show_indent=False)
 
     st.session_state.config = config
 
@@ -1477,6 +1668,7 @@ def _render_convert_tab(config: FullConfig) -> None:
 
 def _render_metadata_tab(config: FullConfig) -> None:
     st.subheader("메타데이터")
+    st.caption("이 정보는 설정 JSON에 저장됩니다. 현재 변환 엔진에서 HWPX 문서 속성으로 직접 기록되지는 않습니다.")
     config.metadata.title = st.text_input("제목", value=config.metadata.title)
     config.metadata.author = st.text_input("작성자", value=config.metadata.author)
     config.metadata.department = st.text_input("부서", value=config.metadata.department)
